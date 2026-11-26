@@ -1,0 +1,3 @@
+# Postgres on CloudNativePG, backed up to AWS S3
+
+The cluster is a single K3s node on one SSD, so an off-box backup is the only disaster recovery. Postgres runs under the CloudNativePG operator and streams continuous backups to an AWS S3 bucket: public access blocked, encrypted at rest, 30 days of point-in-time recovery. AWS S3 was the collector's choice over Cloudflare R2, even though the rest of the edge is Cloudflare. The bucket and a least-privilege IAM user are defined in Terraform in `home-cluster` (state in S3, `plan` on every PR). The user's access key is a SOPS-encrypted secret, rotated on a schedule. Its static key is the weak point: IAM Roles Anywhere is the planned hardening step.
