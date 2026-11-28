@@ -2,13 +2,14 @@ name: coincollector
 
 services:
   workspace:
+    # Pulled prebuilt from GHCR. If it can't be pulled, Compose builds it from the Dockerfile instead.
+    image: ghcr.io/peejaywk/coincollector-devcontainer:latest
     build:
       context: ..
       dockerfile: .devcontainer/Dockerfile
     volumes:
       - ..:/workspaces/CoinCollector:cached
       - node-modules:/workspaces/CoinCollector/node_modules
-      - mise-data:/home/vscode/.local/share/mise
     command: sleep infinity
     environment:
       DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/coincollector
@@ -34,5 +35,4 @@ services:
 
 volumes:
   node-modules:
-  mise-data:
   postgres-data:

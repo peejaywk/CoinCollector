@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  packages: write # publishes the dev container image when its definition changes
+
+jobs:
+  devcontainer:
+    name: Dev container image
+    uses: ./.github/workflows/devcontainer-image.yml
+
+  checks:
+    name: Lint, typecheck and test
+    needs: devcontainer
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.devcontainer.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    services:
+      postgres:
+        image: postgres:18.7-bookworm
+        env:
+          POSTGRES_USER: coincollector
+          POSTGRES_PASSWORD: coincollector
+          POSTGRES_DB: coincollector
+        options: >-
+          --health-cmd "pg_isready -U coincollector -d coincollector"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/coincollector
+      TEST_DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - name: Unit and API tests (against Postgres)
+        run: pnpm test
+      - name: Migrations apply cleanly
+        run: pnpm db:migrate
+
+  secrets:
+    name: Secret scan
+    needs: devcontainer
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.devcontainer.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Scan the full git history with gitleaks
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          gitleaks git --redact --no-banner --verbose .
+      - name: Check that gitleaks catches a planted secret
+        # Guards against the scan silently passing everything. The fake token is generated here
+        # and never committed.
+        run: |
+          planted="$(mktemp -d)"
+          printf 'github_token = "ghp_%s"\n' "$(head -c 300 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 36)" > "$planted/config.txt"
+          if gitleaks dir --redact --no-banner "$planted"; then
+            echo "::error::gitleaks did not detect a planted fake secret"
+            exit 1
+          fi
+          echo "gitleaks detected the planted secret, as expected."
+
+  image:
+    name: Build and scan production image
+    needs: devcontainer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: coincollector:ci
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: Scan with Trivy (high and critical vulnerabilities fail)
+        # Trivy comes from the dev container image, pinned in mise.toml like every other tool.
+        env:
+          DEVCONTAINER_IMAGE: ${{ needs.devcontainer.outputs.image }}
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            "$DEVCONTAINER_IMAGE" \
+            trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+              --exit-code 1 --no-progress coincollector:ci

@@ -1,0 +1,10 @@
+.git
+.github
+.devcontainer
+.next
+node_modules
+coverage
+docs
+tests
+*.md
+.env*
