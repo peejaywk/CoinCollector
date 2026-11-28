@@ -1,0 +1,38 @@
+name: coincollector
+
+services:
+  workspace:
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+    volumes:
+      - ..:/workspaces/CoinCollector:cached
+      - node-modules:/workspaces/CoinCollector/node_modules
+      - mise-data:/home/vscode/.local/share/mise
+    command: sleep infinity
+    environment:
+      DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/coincollector
+      # Tests create a throwaway database per test on the same server.
+      TEST_DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18.7-bookworm
+    environment:
+      POSTGRES_USER: coincollector
+      POSTGRES_PASSWORD: coincollector
+      POSTGRES_DB: coincollector
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coincollector -d coincollector"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  node-modules:
+  mise-data:
+  postgres-data:
