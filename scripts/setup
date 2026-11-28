@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+
+cd /workspaces/CoinCollector
+
+# The volumes are created root-owned; hand them to the dev user.
+sudo chown -R "$(id -u):$(id -g)" node_modules /home/vscode/.local
+
+/usr/local/bin/mise trust mise.toml
+/usr/local/bin/mise install
+/usr/local/bin/mise exec -- pnpm install --frozen-lockfile
+/usr/local/bin/mise exec -- pnpm db:migrate
