@@ -43,7 +43,7 @@ Run these inside the dev container, from `/workspaces/CoinCollector`:
 
 | Command | What it does |
 | --- | --- |
-| `pnpm dev` | Starts the app with hot reload on port 3000 (DevPod forwards it to `http://localhost:3000`) |
+| `pnpm dev` | Starts the app with hot reload on port 3000 (DevPod forwards it to `http://localhost:3000`), without Cloudflare Access (see [Running without Cloudflare](#running-without-cloudflare)) |
 | `pnpm db:migrate` | Applies schema migrations. The Kubernetes migration Job runs this same command |
 | `pnpm db:generate --name <change>` | Generates a new SQL migration in `drizzle/` after editing `src/db/schema.ts` |
 | `pnpm test` | Runs the API tests against the real Postgres service |
@@ -82,7 +82,7 @@ devpod delete coincollector
 - **Secret scan**: gitleaks over the full git history, plus a self-check that it catches a planted fake secret
 - **Build and scan production image**: builds the root [`Dockerfile`](Dockerfile) and fails on high or critical vulnerabilities that have a fix available
 - **Validate manifests**: renders [`deploy/`](deploy/) and validates it against the Kubernetes schemas with kubeconform in strict mode (unknown fields fail), plus a self-check that it rejects a broken manifest
-- **Deploy to kind**: deploys [`deploy/kind`](deploy/kind/) to a throwaway kind cluster with the PR's image, and fails unless the migration Job completes, the app rolls out and `/api/health/ready` reports `ok`
+- **Deploy to kind**: deploys [`deploy/kind`](deploy/kind/) to a throwaway kind cluster with the PR's image, and fails unless the migration Job completes, the app rolls out, `/api/health/ready` on the internal port reports `ok`, and the app's port answers `403` to requests without an Access token
 
 [`pr-title.yml`](.github/workflows/pr-title.yml) checks that the PR title is a [Conventional Commit](https://www.conventionalcommits.org/) (`feat: …`, `fix(api)!: …`), because PRs are squash-merged with their title as the commit message and release-please reads those commits. [`release-dry-run.yml`](.github/workflows/release-dry-run.yml) runs the whole release pipeline for PRs that change it, against throwaway `-dryrun` repositories on GHCR.
 
@@ -145,14 +145,45 @@ verify:
 [`deploy/base`](deploy/base/) is the Kustomize base that `home-cluster` deploys ([ADR 0004](docs/adr/0004-manifests-shipped-as-oci-artifacts.md)): the `coincollector` namespace, a Deployment, a Service on port 3000 and the migration Job. Everything runs as the image's non-root `node` user with a read-only root filesystem, no privilege escalation and all capabilities dropped, and has resource requests and limits. The image tag is pinned in `kustomization.yaml`; release-please bumps it with each release.
 
 - **Image**: the base runs `ghcr.io/peejaywk/coincollector` at the tag in `kustomization.yaml`. In the published artifact, it's also pinned to the release's digest.
+- **Cloudflare Access**: the base expects a Secret named `coincollector-access`, with the keys `team-domain`, `audience` and `collector-email` (see [Access](#access)). `home-cluster` provides it. The Cloudflare Tunnel must route to the Service's `http` port (3000), never its `internal` port (3001).
 - **Database**: the base expects the Secret CloudNativePG generates for a cluster named `coincollector-db`: `coincollector-db-app`, with the connection string under `uri`. `home-cluster` provides the cluster.
 - **Migrations** ([ADR 0003](docs/adr/0003-one-nextjs-app-not-microservices.md)): the `coincollector-migrate` Job runs `node src/db/migrate.ts`. The app's pods start with an init container, `node src/db/migrate.ts --wait`, that waits until every migration in their image has been applied, so they never serve against an old schema. The Job carries Flux's `force` annotation, so Flux recreates it (and reruns the migrations) when a release changes the image.
-- **[`deploy/kind`](deploy/kind/)**: the base plus a disposable Postgres in an emptyDir and the PR's `coincollector:ci` image. CI's smoke test uses it; it's never deployed anywhere real, so its credentials are throwaway test values.
+- **[`deploy/kind`](deploy/kind/)**: the base plus a disposable Postgres in an emptyDir, made-up Access settings and the PR's `coincollector:ci` image. CI's smoke test uses it; it's never deployed anywhere real, so its credentials are throwaway test values.
+
+## Access
+
+Only the collector can use the app. Cloudflare Access sits in front of it ([ADR 0005](docs/adr/0005-remote-access-via-cloudflare-access.md)) and adds a signed identity token, the `Cf-Access-Jwt-Assertion` header, to every request it lets through. The app's proxy ([`src/proxy.ts`](src/proxy.ts), using [`src/access/`](src/access/access.ts)) checks that token on every request to the app's port: pages, API routes, server functions and static assets. There's no path that skips it. A request gets `403` unless its token:
+
+- is signed with one of Cloudflare's published keys for the team (`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, fetched and cached, so key rotation needs nothing),
+- was issued by the team, for the configured Access application's audience, and hasn't expired, and
+- carries the collector's email. Anyone else, and service tokens, are turned away.
+
+There's no app password. The settings come from the environment:
+
+| Variable | Value |
+| --- | --- |
+| `CF_ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com` |
+| `CF_ACCESS_AUD` | The Access application's Application Audience (AUD) tag |
+| `COLLECTOR_EMAIL` | The collector's identity in Cloudflare Access |
+
+The server refuses to start when any of them is missing or invalid, and if it somehow runs without them, it rejects every request with `500`.
+
+### Running without Cloudflare
+
+`pnpm dev` runs without Cloudflare: [`.env.development`](.env.development) sets `CF_ACCESS_DEV_BYPASS=true`, which treats every request as the collector. Next.js loads that file only for `next dev`. Delete the line (or set the three variables above) to try the real check locally.
+
+The bypass can't be switched on in a deployed environment:
+
+- it works only when `NODE_ENV` is `development`, and a production build compiles `NODE_ENV` in as `production`;
+- with `CF_ACCESS_DEV_BYPASS` set, the production server refuses to start, and would reject every request anyway;
+- `.dockerignore` keeps `.env*` files out of the image.
 
 ## Health endpoints
 
-- `GET /api/health/live` — liveness: the process is serving requests. It doesn't touch the database.
-- `GET /api/health/ready` — readiness: returns `503` when the database is unreachable.
+Health (and, later, metrics) is served on a separate **internal port**, `3001` (`INTERNAL_PORT`), without the Access check. The app's port, `3000`, doesn't serve it at all. The Cloudflare Tunnel routes only to port `3000`, so the internal port is reachable only inside the cluster: by the kubelet's probes and, later, Prometheus. See [ADR 0007](docs/adr/0007-health-and-metrics-on-an-internal-port.md).
+
+- `GET :3001/api/health/live` — liveness: the process is serving requests. It doesn't touch the database.
+- `GET :3001/api/health/ready` — readiness: returns `503` when the database is unreachable.
 
 ## Catalogue API
 
@@ -170,3 +201,5 @@ The catalogue holds **Types** and their **Issues** (see [`GLOSSARY.md`](GLOSSARY
 ## Tests
 
 Tests go through the app's HTTP API ([`tests/support/api.ts`](tests/support/api.ts) sends real `Request`s to the route handlers) and run against a real Postgres. Before the run, a template database is migrated once. Each test then gets its own fresh copy of it, so tests never see each other's data. Assert on API responses and later reads, never on database rows.
+
+Requests go through the Access proxy first. The harness generates a signing key for each run and gives the app its public key in place of Cloudflare's, so tests never call Cloudflare. Every request carries a valid token for the collector unless the test says otherwise: `api.get(path, { token: null })` sends none, and `accessToken({ ... })` signs an expired, wrongly signed, wrong-audience or wrong-identity one. `internal.get(path)` calls the internal port.

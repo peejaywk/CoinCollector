@@ -1,6 +1,13 @@
 # The Kustomize base for CoinCollector (ADR 0004). home-cluster deploys it per cluster and
 # supplies the database: a CloudNativePG cluster named `coincollector-db`, whose generated
 # `coincollector-db-app` Secret holds the connection string under `uri`.
+#
+# It also supplies the Cloudflare Access settings (ADR 0005) as a Secret named
+# `coincollector-access`, with these keys:
+#   team-domain      https://<team>.cloudflareaccess.com
+#   audience         the Access application's Application Audience (AUD) tag
+#   collector-email  the collector's identity, the only one let in
+# The app refuses to start without them.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: coincollector
