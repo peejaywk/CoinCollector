@@ -28,7 +28,7 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
 /** The Access settings tests run with (set in vitest.config.ts). Made-up values, not a real team. */
 export const testAccess = {
   teamDomain: "https://coincollector-test.cloudflareaccess.com",
-  audience: "test-aud-0123456789abcdef",
+  audience: "test-audience",
   collectorEmail: "collector@example.com",
 } as const;
 

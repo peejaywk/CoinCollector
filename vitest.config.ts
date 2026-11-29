@@ -14,7 +14,7 @@ export default defineConfig({
     // tests/support/api.ts, which signs tokens with a key it generates for each run.
     env: {
       CF_ACCESS_TEAM_DOMAIN: "https://coincollector-test.cloudflareaccess.com",
-      CF_ACCESS_AUD: "test-aud-0123456789abcdef",
+      CF_ACCESS_AUD: "test-audience",
       COLLECTOR_EMAIL: "collector@example.com",
       CF_ACCESS_DEV_BYPASS: "",
     },
