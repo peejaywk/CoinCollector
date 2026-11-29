@@ -10,7 +10,8 @@ resources:
   - deployment.yaml
   - service.yaml
 images:
-  # The release pipeline sets this to the release's version. Never `latest`.
+  # release-please bumps this in the release PR, and the release pipeline pins the published
+  # copy to the release image's digest. Never `latest`.
   - name: coincollector
     newName: ghcr.io/peejaywk/coincollector
-    newTag: 0.0.0
+    newTag: 0.0.0 # x-release-please-version

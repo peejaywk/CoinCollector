@@ -1,0 +1,36 @@
+#!/bin/bash
+# Copies the Kustomize base to <out-dir> with its image pinned to <image-ref>, ready for
+# `flux push artifact` (ADR 0004). The release pipeline passes the image it just published, as
+# repository:version@digest, so the published base can only ever run that exact image.
+#
+#   scripts/package-manifests ghcr.io/peejaywk/coincollector:1.2.3@sha256:<digest> /tmp/manifests
+set -euo pipefail
+
+if [ $# -ne 2 ]; then
+  echo "usage: $0 <repository:version@sha256:digest> <out-dir>" >&2
+  exit 2
+fi
+image_ref="$1"
+out_dir="$2"
+if ! [[ "$image_ref" =~ ^[a-z0-9._:/-]+:[0-9A-Za-z.+-]+@sha256:[0-9a-f]{64}$ ]]; then
+  echo "error: expected repository:version@sha256:<64 hex digits>, got: $image_ref" >&2
+  exit 2
+fi
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+rm -rf "$out_dir"
+mkdir -p "$out_dir"
+cp -R "$repo_root/deploy/base/." "$out_dir/"
+(cd "$out_dir" && kustomize edit set image "coincollector=${image_ref}")
+
+# Every container in the rendered base must run the pinned image, and the result must still be
+# valid Kubernetes.
+rendered="$(kustomize build "$out_dir")"
+images="$(grep -E '^ +image: ' <<<"$rendered" | sed -E 's/^ +image: //' | sort -u)"
+if [ "$images" != "$image_ref" ]; then
+  echo "error: the rendered base runs these images, not only $image_ref:" >&2
+  echo "$images" >&2
+  exit 1
+fi
+kubeconform -strict -summary -kubernetes-version "${KUBERNETES_VERSION:-1.37.0}" - <<<"$rendered"
+echo "Packaged deploy/base in $out_dir, pinned to $image_ref"

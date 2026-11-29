@@ -1,0 +1,80 @@
+#!/bin/bash
+# Verifies a CoinCollector release from the registry alone, the way home-cluster consumes it:
+#
+#   1. the Kustomize base artifact <MANIFESTS>:<version> is signed by the release workflow,
+#   2. it pins the image to <IMAGE>:<version>@<digest>, and that tag resolves to that digest,
+#   3. the image is signed by the release workflow,
+#   4. the image has signed SPDX SBOMs attested to it, one per architecture.
+#
+#   scripts/verify-release 1.2.3
+#
+# Needs cosign, flux, kustomize and jq (all in the dev container). Override IMAGE, MANIFESTS and
+# CERTIFICATE_IDENTITY to verify a dry run. If the GHCR packages are private, log in first with
+# `cosign login ghcr.io`.
+set -euo pipefail
+
+if [ $# -ne 1 ]; then
+  echo "usage: $0 <version>" >&2
+  exit 2
+fi
+version="${1#v}"
+IMAGE="${IMAGE:-ghcr.io/peejaywk/coincollector}"
+MANIFESTS="${MANIFESTS:-ghcr.io/peejaywk/coincollector-manifests}"
+CERTIFICATE_IDENTITY="${CERTIFICATE_IDENTITY:-https://github.com/peejaywk/CoinCollector/.github/workflows/publish.yml@refs/heads/main}"
+CERTIFICATE_OIDC_ISSUER="https://token.actions.githubusercontent.com"
+
+signed_by_release() {
+  cosign verify --certificate-identity "$CERTIFICATE_IDENTITY" \
+    --certificate-oidc-issuer "$CERTIFICATE_OIDC_ISSUER" --output json "$1" 2>/dev/null
+}
+verified_digest() {
+  jq -r '[.[].critical.image."docker-manifest-digest"] | unique | if length == 1 then .[0] else error("ambiguous") end'
+}
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+echo "Verifying release $version"
+echo "  signer: $CERTIFICATE_IDENTITY"
+
+# 1. The manifests artifact.
+manifests_json="$(signed_by_release "${MANIFESTS}:${version}")" ||
+  fail "${MANIFESTS}:${version} has no valid signature from the release workflow"
+manifests_digest="$(verified_digest <<<"$manifests_json")"
+echo "ok: ${MANIFESTS}:${version}@${manifests_digest} is signed"
+
+# 2. The image the manifests pin. Pulled by digest, so it's the artifact whose signature was checked.
+mkdir -p "$work/manifests"
+flux pull artifact "oci://${MANIFESTS}@${manifests_digest}" --output "$work/manifests" >/dev/null
+images="$(kustomize build "$work/manifests" | grep -E '^ +image: ' | sed -E 's/^ +image: //' | sort -u)"
+[ "$(wc -l <<<"$images")" -eq 1 ] || fail "the manifests reference more than one image: $images"
+[[ "$images" =~ ^${IMAGE}:${version}@(sha256:[0-9a-f]{64})$ ]] ||
+  fail "the manifests reference $images, not ${IMAGE}:${version}@<digest>"
+image_digest="${BASH_REMATCH[1]}"
+echo "ok: the manifests pin ${IMAGE}:${version}@${image_digest}"
+
+# 3. The image's signature, and the version tag resolving to the pinned digest.
+image_json="$(signed_by_release "${IMAGE}@${image_digest}")" ||
+  fail "${IMAGE}@${image_digest} has no valid signature from the release workflow"
+tag_digest="$(signed_by_release "${IMAGE}:${version}" | verified_digest)" ||
+  fail "${IMAGE}:${version} has no valid signature from the release workflow"
+[ "$tag_digest" = "$image_digest" ] ||
+  fail "${IMAGE}:${version} resolves to $tag_digest, but the manifests pin $image_digest"
+[ -n "$image_json" ] && echo "ok: ${IMAGE}:${version}@${image_digest} is signed, and the tag resolves to it"
+
+# 4. The SBOMs.
+attestations="$(cosign verify-attestation --type spdxjson \
+  --certificate-identity "$CERTIFICATE_IDENTITY" --certificate-oidc-issuer "$CERTIFICATE_OIDC_ISSUER" \
+  "${IMAGE}@${image_digest}" 2>/dev/null)" ||
+  fail "${IMAGE}@${image_digest} has no valid SPDX SBOM attestation from the release workflow"
+sbom_names="$(jq -r '.payload | @base64d | fromjson | select(.predicateType == "https://spdx.dev/Document") | .predicate.name' <<<"$attestations" | sort -u)"
+sbom_count="$(grep -c . <<<"$sbom_names" || true)"
+[ "$sbom_count" -ge 2 ] || fail "expected an SBOM per architecture, found $sbom_count: $sbom_names"
+echo "ok: ${sbom_count} signed SPDX SBOMs are attested to the image:"
+sed 's/^/      /' <<<"$sbom_names"
+
+echo "Release $version verified."

@@ -1,0 +1,103 @@
+# Releases CoinCollector with release-please. On every push to main, release-please opens or
+# updates the release PR (version bump and changelog, from the Conventional Commits since the
+# last release). Merging that PR makes this workflow tag vX.Y.Z, create the GitHub release and
+# publish the signed multi-arch image and Kustomize base with publish.yml.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+# Never cancel a release half-way through publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release-please:
+    name: Release PR and tag
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # tags and GitHub releases
+      pull-requests: write # the release PR
+      actions: write # dispatches CI for the release PR
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Run CI on the release PR
+        # A PR opened or updated with GITHUB_TOKEN triggers no `pull_request` workflows, so the
+        # required checks would never report. workflow_dispatch is the one event GITHUB_TOKEN may
+        # trigger: the runs report their checks on the release PR's head commit.
+        if: steps.release.outputs.pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          PR_NUMBER: ${{ fromJSON(steps.release.outputs.pr).number }}
+        run: |
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run pr-title.yml --ref "$BRANCH" -f pr="$PR_NUMBER"
+          echo "Dispatched CI for #$PR_NUMBER ($BRANCH)" >> "$GITHUB_STEP_SUMMARY"
+
+  devcontainer:
+    name: Dev container image
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/devcontainer-image.yml
+
+  publish:
+    name: Publish
+    needs: [release-please, devcontainer]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      version: ${{ needs.release-please.outputs.version }}
+      image: ghcr.io/${{ github.repository_owner }}/coincollector
+      manifests: ghcr.io/${{ github.repository_owner }}/coincollector-manifests
+      devcontainer-image: ${{ needs.devcontainer.outputs.image }}
+
+  release-notes:
+    name: Add artifacts to the GitHub release
+    needs: [release-please, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sboms
+          path: sboms
+      - name: Attach the SBOMs and the digests to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          IMAGE_DIGEST: ${{ needs.publish.outputs.image-digest }}
+          MANIFESTS_DIGEST: ${{ needs.publish.outputs.manifests-digest }}
+        run: |
+          gh release upload "$TAG" sboms/*.spdx.json
+          {
+            gh release view "$TAG" --json body --jq .body
+            printf '\n### Artifacts\n\n'
+            printf -- '- Image: `ghcr.io/%s/coincollector:%s@%s` (linux/amd64, linux/arm64)\n' "$OWNER" "$VERSION" "$IMAGE_DIGEST"
+            printf -- '- Kustomize base: `oci://ghcr.io/%s/coincollector-manifests:%s@%s`\n' "$OWNER" "$VERSION" "$MANIFESTS_DIGEST"
+            printf '\nBoth are signed with cosign (keyless). See [Verifying a release](https://github.com/%s/blob/%s/README.md#verifying-a-release).\n' "$GH_REPO" "$TAG"
+          } > notes.md
+          gh release edit "$TAG" --notes-file notes.md
