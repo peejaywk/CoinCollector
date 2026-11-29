@@ -6,7 +6,7 @@ It is one Next.js app (UI and API together) plus Postgres.
 
 ## Developing with DevPod
 
-The dev container is defined in [`.devcontainer/`](.devcontainer/): a Compose project with a `workspace` container and a `postgres` service. The base images are multi-arch, so it runs the same on macOS (arm64) and Linux (amd64). Tool versions (Node, pnpm, gitleaks, Trivy, kind, kubectl, Kustomize, kubeconform, the Docker CLI) are pinned in [`mise.toml`](mise.toml), as in `home-cluster`, and baked into the image.
+The dev container is defined in [`.devcontainer/`](.devcontainer/): a Compose project with a `workspace` container and a `postgres` service. The base images are multi-arch, so it runs the same on macOS (arm64) and Linux (amd64). Tool versions (Node, pnpm, gitleaks, Trivy, kind, kubectl, Kustomize, kubeconform, the Docker CLI, cosign, syft, the Flux CLI) are pinned in [`mise.toml`](mise.toml), as in `home-cluster`, and baked into the image.
 
 The workspace image is prebuilt and published to GHCR as `ghcr.io/peejaywk/coincollector-devcontainer`, so DevPod pulls it instead of building it. If it can't be pulled, Compose builds it from [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) instead. CI runs its checks inside the same image.
 
@@ -54,6 +54,7 @@ Run these inside the dev container, from `/workspaces/CoinCollector`:
 | `docker build -t coincollector .` | Builds the production image (uses Docker-in-Docker) |
 | `trivy image --severity HIGH,CRITICAL --ignore-unfixed coincollector` | Scans that image, as CI does |
 | `scripts/validate-manifests` | Renders `deploy/` with Kustomize and validates it with kubeconform, as CI does |
+| `scripts/verify-release <version>` | Verifies a published release's signatures, SBOMs and pinned image (see [Verifying a release](#verifying-a-release)) |
 | `docker build -t coincollector:ci . && scripts/kind-smoke-test` | Deploys `deploy/kind` to a throwaway kind cluster and checks the app is healthy, as CI does |
 
 ### Changing the dev container
@@ -83,10 +84,67 @@ devpod delete coincollector
 - **Validate manifests**: renders [`deploy/`](deploy/) and validates it against the Kubernetes schemas with kubeconform in strict mode (unknown fields fail), plus a self-check that it rejects a broken manifest
 - **Deploy to kind**: deploys [`deploy/kind`](deploy/kind/) to a throwaway kind cluster with the PR's image, and fails unless the migration Job completes, the app rolls out, `/api/health/ready` on the internal port reports `ok`, and the app's port answers `403` to requests without an Access token
 
+[`pr-title.yml`](.github/workflows/pr-title.yml) checks that the PR title is a [Conventional Commit](https://www.conventionalcommits.org/) (`feat: …`, `fix(api)!: …`), because PRs are squash-merged with their title as the commit message and release-please reads those commits. [`release-dry-run.yml`](.github/workflows/release-dry-run.yml) runs the whole release pipeline for PRs that change it, against throwaway `-dryrun` repositories on GHCR.
+
+## Releases
+
+[`release.yml`](.github/workflows/release.yml) runs [release-please](https://github.com/googleapis/release-please) on every push to `main`. It keeps one release PR open with the next version and the changelog, worked out from the Conventional Commits since the last release (`fix` bumps the patch version, `feat` the minor, `!` the major; before 1.0.0 a breaking change bumps the minor). The release PR also bumps the image tag in [`deploy/base/kustomization.yaml`](deploy/base/kustomization.yaml).
+
+Merging the release PR tags `vX.Y.Z`, creates the GitHub release and runs [`publish.yml`](.github/workflows/publish.yml), which publishes:
+
+- **The image** `ghcr.io/peejaywk/coincollector:X.Y.Z`: one multi-arch image, built natively on amd64 and arm64 runners. It's signed with [cosign](https://docs.sigstore.dev/cosign/) keylessly (the certificate names the workflow, and the signature is recorded in the public Rekor log), and an SPDX SBOM per architecture, generated with syft, is attested to it. The SBOMs are also attached to the GitHub release.
+- **The Kustomize base** `oci://ghcr.io/peejaywk/coincollector-manifests:X.Y.Z`: `deploy/base` with the image pinned to `coincollector:X.Y.Z@sha256:<digest>`, pushed with `flux push artifact` ([ADR 0004](docs/adr/0004-manifests-shipped-as-oci-artifacts.md)) and signed the same way.
+
+The workflow then verifies both from the registry, as described below, and fails the release if anything doesn't check out.
+
+### Verifying a release
+
+A release is genuine if its signatures were made by `publish.yml` running on `main` of this repository. With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 2 or later (replace `0.1.0` with the version):
+
+```bash
+cosign verify ghcr.io/peejaywk/coincollector:0.1.0 \
+  --certificate-identity https://github.com/peejaywk/CoinCollector/.github/workflows/publish.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+```bash
+cosign verify ghcr.io/peejaywk/coincollector-manifests:0.1.0 \
+  --certificate-identity https://github.com/peejaywk/CoinCollector/.github/workflows/publish.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The SBOMs (one per architecture) are signed attestations on the image:
+
+```bash
+cosign verify-attestation --type spdxjson ghcr.io/peejaywk/coincollector:0.1.0 \
+  --certificate-identity https://github.com/peejaywk/CoinCollector/.github/workflows/publish.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  | jq -r '.payload | @base64d | fromjson | .predicate.name'
+```
+
+[`scripts/verify-release`](scripts/verify-release) checks the whole chain, the way `home-cluster` consumes a release: the manifests artifact is signed, it pins the image to `X.Y.Z@<digest>`, the `X.Y.Z` tag resolves to that digest, the image is signed, and it has a signed SBOM for each architecture. It needs cosign, flux, kustomize and jq, so run it in the dev container:
+
+```bash
+scripts/verify-release 0.1.0
+```
+
+If the GHCR packages are private, log in first with `cosign login ghcr.io -u <user>` and a token with `read:packages`.
+
+In `home-cluster`, Flux can enforce the same check before it applies a release, with `spec.verify` on the `OCIRepository`:
+
+```yaml
+verify:
+  provider: cosign
+  matchOIDCIdentity:
+    - issuer: ^https://token\.actions\.githubusercontent\.com$
+      subject: ^https://github\.com/peejaywk/CoinCollector/\.github/workflows/publish\.yml@refs/heads/main$
+```
+
 ## Kubernetes manifests
 
-[`deploy/base`](deploy/base/) is the Kustomize base that `home-cluster` deploys ([ADR 0004](docs/adr/0004-manifests-shipped-as-oci-artifacts.md)): the `coincollector` namespace, a Deployment, a Service on port 3000 and the migration Job. Everything runs as the image's non-root `node` user with a read-only root filesystem, no privilege escalation and all capabilities dropped, and has resource requests and limits. The image tag is pinned in `kustomization.yaml`; the release pipeline sets it.
+[`deploy/base`](deploy/base/) is the Kustomize base that `home-cluster` deploys ([ADR 0004](docs/adr/0004-manifests-shipped-as-oci-artifacts.md)): the `coincollector` namespace, a Deployment, a Service on port 3000 and the migration Job. Everything runs as the image's non-root `node` user with a read-only root filesystem, no privilege escalation and all capabilities dropped, and has resource requests and limits. The image tag is pinned in `kustomization.yaml`; release-please bumps it with each release.
 
+- **Image**: the base runs `ghcr.io/peejaywk/coincollector` at the tag in `kustomization.yaml`. In the published artifact, it's also pinned to the release's digest.
 - **Cloudflare Access**: the base expects a Secret named `coincollector-access`, with the keys `team-domain`, `audience` and `collector-email` (see [Access](#access)). `home-cluster` provides it. The Cloudflare Tunnel must route to the Service's `http` port (3000), never its `internal` port (3001).
 - **Database**: the base expects the Secret CloudNativePG generates for a cluster named `coincollector-db`: `coincollector-db-app`, with the connection string under `uri`. `home-cluster` provides the cluster.
 - **Migrations** ([ADR 0003](docs/adr/0003-one-nextjs-app-not-microservices.md)): the `coincollector-migrate` Job runs `node src/db/migrate.ts`. The app's pods start with an init container, `node src/db/migrate.ts --wait`, that waits until every migration in their image has been applied, so they never serve against an old schema. The Job carries Flux's `force` annotation, so Flux recreates it (and reruns the migrations) when a release changes the image.

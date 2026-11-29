@@ -5,6 +5,9 @@ on:
     branches: [main]
   push:
     branches: [main]
+  # release.yml dispatches CI for the release PR, which GITHUB_TOKEN opens without triggering
+  # pull_request workflows.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

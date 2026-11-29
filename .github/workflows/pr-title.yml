@@ -1,0 +1,41 @@
+# PRs are squash-merged with their title as the commit message, and release-please reads those
+# commits to pick the next version and write the changelog. So the title must be a Conventional
+# Commit: `type(optional scope)!: description`, e.g. `feat: add coin search` or `fix(api)!: ...`.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  # release.yml dispatches this for the release PR, which GITHUB_TOKEN opens without triggering
+  # pull_request workflows.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  title:
+    name: Conventional PR title
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the title is a Conventional Commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_TITLE: ${{ github.event.pull_request.title }}
+          PR: ${{ inputs.pr }}
+        run: |
+          title="$EVENT_TITLE"
+          if [ -n "$PR" ]; then title="$(gh pr view "$PR" --json title --jq .title)"; fi
+          types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+          if [[ "$title" =~ ^($types)(\([a-z0-9._/-]+\))?!?:\ [^[:space:]].*$ ]]; then
+            echo "Conventional title: $title"
+          else
+            echo "::error::PR title is not a Conventional Commit: \"$title\". Use \`<type>(<scope>)!: <description>\`, where type is one of ${types//|/, } and the scope and ! (breaking change) are optional."
+            exit 1
+          fi

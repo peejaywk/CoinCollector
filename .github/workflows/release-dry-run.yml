@@ -1,0 +1,51 @@
+# Runs the release pipeline (publish.yml) for PRs that change it, against throwaway GHCR
+# repositories and a pre-release version, so signing, the SBOM and the OCI manifests are proven
+# before a real release depends on them. The signatures it makes are real and land in the public
+# Rekor transparency log, under this workflow's PR ref, so they never verify as a release.
+name: Release dry run
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - deploy/base/**
+      - mise.toml
+      - .devcontainer/Dockerfile
+      - scripts/package-manifests
+      - scripts/verify-release
+      - release-please-config.json
+      - .github/workflows/publish.yml
+      - .github/workflows/release.yml
+      - .github/workflows/release-dry-run.yml
+  workflow_dispatch:
+
+concurrency:
+  group: release-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  devcontainer:
+    name: Dev container image
+    # A fork's PR gets a read-only token, which can neither push nor sign.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/devcontainer-image.yml
+
+  publish:
+    name: Publish (dry run)
+    needs: devcontainer
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      version: 0.0.0-dryrun.${{ github.run_number }}.${{ github.run_attempt }}
+      image: ghcr.io/${{ github.repository_owner }}/coincollector-dryrun
+      manifests: ghcr.io/${{ github.repository_owner }}/coincollector-manifests-dryrun
+      devcontainer-image: ${{ needs.devcontainer.outputs.image }}
