@@ -4,7 +4,7 @@
 #   1. the Kustomize base artifact <MANIFESTS>:<version> is signed by the release workflow,
 #   2. it pins the image to <IMAGE>:<version>@<digest>, and that tag resolves to that digest,
 #   3. the image is signed by the release workflow,
-#   4. the image has signed SPDX SBOMs attested to it, one per architecture.
+#   4. the image has a signed SPDX SBOM attested to it for each architecture.
 #
 #   scripts/verify-release 1.2.3
 #
@@ -72,9 +72,10 @@ attestations="$(cosign verify-attestation --type spdxjson \
   "${IMAGE}@${image_digest}" 2>/dev/null)" ||
   fail "${IMAGE}@${image_digest} has no valid SPDX SBOM attestation from the release workflow"
 sbom_names="$(jq -r '.payload | @base64d | fromjson | select(.predicateType == "https://spdx.dev/Document") | .predicate.name' <<<"$attestations" | sort -u)"
-sbom_count="$(grep -c . <<<"$sbom_names" || true)"
-[ "$sbom_count" -ge 2 ] || fail "expected an SBOM per architecture, found $sbom_count: $sbom_names"
-echo "ok: ${sbom_count} signed SPDX SBOMs are attested to the image:"
-sed 's/^/      /' <<<"$sbom_names"
+for arch in amd64 arm64; do
+  grep -qx "coincollector-linux-${arch}" <<<"$sbom_names" ||
+    fail "no signed SBOM for linux/${arch} is attested to the image (found: ${sbom_names//$'\n'/, })"
+done
+echo "ok: signed SPDX SBOMs for linux/amd64 and linux/arm64 are attested to the image"
 
 echo "Release $version verified."

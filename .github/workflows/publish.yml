@@ -146,6 +146,7 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
     env:
       IMAGE: ${{ inputs.image }}
+      VERSION: ${{ inputs.version }}
       DIGEST: ${{ needs.merge.outputs.digest }}
     steps:
       - name: Log in to GHCR
@@ -166,7 +167,9 @@ jobs:
           for arch in amd64 arm64; do
             if [ "$arch" = amd64 ]; then platform_digest="$AMD64_DIGEST"; else platform_digest="$ARM64_DIGEST"; fi
             sbom="sboms/coincollector-linux-${arch}.spdx.json"
-            syft scan "registry:${IMAGE}@${platform_digest}" --output "spdx-json=${sbom}"
+            # The SBOM's name says which architecture it describes; scripts/verify-release checks both.
+            syft scan "registry:${IMAGE}@${platform_digest}" --source-name "coincollector-linux-${arch}" \
+              --source-version "$VERSION" --output "spdx-json=${sbom}"
             cosign attest --yes --type spdxjson --predicate "$sbom" "${IMAGE}@${platform_digest}"
             cosign attest --yes --type spdxjson --predicate "$sbom" "${IMAGE}@${DIGEST}"
           done
