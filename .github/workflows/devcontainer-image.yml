@@ -1,0 +1,125 @@
+# Builds the dev container image (amd64 + arm64, each on a native runner) and publishes it to GHCR.
+# The tag is a hash of the image's definition, so the image is rebuilt only when that definition
+# changes. On main, the tag is also published as `latest`, which DevPod pulls.
+name: Dev container image
+
+on:
+  workflow_call:
+    outputs:
+      image:
+        description: The dev container image for this commit's definition
+        value: ${{ jobs.tag.outputs.image }}
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if an image for this definition already exists
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/coincollector-devcontainer
+
+jobs:
+  tag:
+    name: Check for existing image
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
+      exists: ${{ steps.exists.outputs.exists }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: tag
+        env:
+          DEFINITION_HASH: ${{ hashFiles('.devcontainer/Dockerfile', 'mise.toml') }}
+        run: echo "image=${IMAGE}:${DEFINITION_HASH:0:16}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: exists
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          if [ "$FORCE" != "true" ] && docker buildx imagetools inspect "$IMAGE_TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "$IMAGE_TAG already exists; not rebuilding."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build (${{ matrix.arch }})
+    needs: tag
+    if: needs.tag.outputs.exists != 'true'
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: .devcontainer/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=CoinCollector dev container
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=devcontainer-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=devcontainer-${{ matrix.arch }}
+      - name: Save digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: mkdir -p digests && touch "digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: devcontainer-digest-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+
+  publish:
+    name: Publish multi-arch image
+    needs: [tag, build]
+    if: always() && needs.tag.result == 'success' && needs.build.result != 'failure' && needs.build.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: needs.build.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: devcontainer-digest-*
+          path: digests
+          merge-multiple: true
+      - name: Create the multi-arch manifest
+        if: needs.build.result == 'success'
+        env:
+          IMAGE_TAG: ${{ needs.tag.outputs.image }}
+        working-directory: digests
+        run: docker buildx imagetools create -t "$IMAGE_TAG" $(printf "${IMAGE}@sha256:%s " *)
+      - name: Tag as latest
+        if: github.ref == 'refs/heads/main'
+        env:
+          IMAGE_TAG: ${{ needs.tag.outputs.image }}
+        run: docker buildx imagetools create -t "${IMAGE}:latest" "$IMAGE_TAG"

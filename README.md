@@ -6,7 +6,9 @@ It is one Next.js app (UI and API together) plus Postgres.
 
 ## Developing with DevPod
 
-The dev container is defined in [`.devcontainer/`](.devcontainer/): a Compose project with a `workspace` container and a `postgres` service. The base images are multi-arch, so it runs the same on macOS (arm64) and Linux (amd64). Tool versions (Node, pnpm) are pinned in [`mise.toml`](mise.toml), as in `home-cluster`.
+The dev container is defined in [`.devcontainer/`](.devcontainer/): a Compose project with a `workspace` container and a `postgres` service. The base images are multi-arch, so it runs the same on macOS (arm64) and Linux (amd64). Tool versions (Node, pnpm, gitleaks, Trivy) are pinned in [`mise.toml`](mise.toml), as in `home-cluster`, and baked into the image.
+
+The workspace image is prebuilt and published to GHCR as `ghcr.io/peejaywk/coincollector-devcontainer`, so DevPod pulls it instead of building it. If it can't be pulled, Compose builds it from [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) instead. CI runs its checks inside the same image.
 
 ### Prerequisites
 
@@ -25,7 +27,7 @@ From the repo root:
 devpod up . --ide none
 ```
 
-Use `--ide vscode` (or `openvscode`, `cursor`, …) to open an editor instead. The first start builds the workspace image, then runs [`scripts/setup`](scripts/setup), which installs the pinned tools with mise, installs dependencies and applies the database migrations. Later starts reuse the container.
+Use `--ide vscode` (or `openvscode`, `cursor`, …) to open an editor instead. The first start pulls the workspace image, then runs [`scripts/setup`](scripts/setup), which installs the pinned tools with mise, installs dependencies and applies the database migrations. Later starts reuse the container.
 
 Open a shell in it:
 
@@ -48,6 +50,13 @@ Run these inside the dev container, from `/workspaces/CoinCollector`:
 | `pnpm test:watch` | Runs the tests in watch mode |
 | `pnpm lint` / `pnpm typecheck` | ESLint and TypeScript checks |
 | `pnpm build` | Production build |
+| `gitleaks git .` | Scans the git history for secrets, as CI does |
+| `docker build -t coincollector .` | Builds the production image (uses Docker-in-Docker) |
+| `trivy image --severity HIGH,CRITICAL --ignore-unfixed coincollector` | Scans that image, as CI does |
+
+### Changing the dev container
+
+Edit `.devcontainer/Dockerfile` or `mise.toml`, then rebuild locally with `devpod up . --recreate` (Compose builds it from the Dockerfile, since the new definition isn't published yet). CI publishes a new image for the PR, tagged with a hash of the definition, and tags it `latest` once it's merged to `main`.
 
 ### Stop or reset
 
@@ -60,6 +69,15 @@ devpod delete coincollector
 ```
 
 `devpod delete` removes the container and its volumes, including the development database.
+
+## CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every PR and on `main`:
+
+- **Dev container image**: publishes a new dev container image when `.devcontainer/Dockerfile` or `mise.toml` changed ([`devcontainer-image.yml`](.github/workflows/devcontainer-image.yml), amd64 and arm64 built natively)
+- **Lint, typecheck and test**: inside that image, with a Postgres service
+- **Secret scan**: gitleaks over the full git history, plus a self-check that it catches a planted fake secret
+- **Build and scan production image**: builds the root [`Dockerfile`](Dockerfile) and fails on high or critical vulnerabilities that have a fix available
 
 ## Health endpoints
 
