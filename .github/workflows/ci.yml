@@ -122,3 +122,48 @@ jobs:
             "$DEVCONTAINER_IMAGE" \
             trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
               --exit-code 1 --no-progress coincollector:ci
+
+  manifests:
+    name: Validate manifests
+    needs: devcontainer
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.devcontainer.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Render the Kustomize trees and validate them with kubeconform
+        run: scripts/validate-manifests
+
+  kind:
+    name: Deploy to kind
+    needs: devcontainer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the production image (from the image job's cache)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: coincollector:ci
+          cache-from: type=gha,scope=app
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy the base with a disposable Postgres and check it's healthy
+        # kind, kubectl and kustomize come from the dev container image, pinned in mise.toml. It
+        # shares the runner's Docker daemon and network, so it can reach the kind API server.
+        env:
+          DEVCONTAINER_IMAGE: ${{ needs.devcontainer.outputs.image }}
+        run: |
+          docker run --rm --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            "$DEVCONTAINER_IMAGE" \
+            scripts/kind-smoke-test

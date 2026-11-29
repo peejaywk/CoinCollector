@@ -1,0 +1,50 @@
+# Applies schema migrations before each rollout (ADR 0003). The app's pods wait in an init
+# container until this Job has applied every migration, so they never serve an old schema.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: coincollector-migrate
+  labels:
+    app: coincollector-migrate
+  annotations:
+    # A Job's pod template can't be changed in place, so Flux recreates the Job (and reruns the
+    # migrations) when a new release changes the image.
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: coincollector-migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # the image's `node` user
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: coincollector
+          command: ["node", "src/db/migrate.ts"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: coincollector-db-app
+                  key: uri
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi

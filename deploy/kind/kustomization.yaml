@@ -1,0 +1,21 @@
+# The base as CI's kind smoke test deploys it: the image built for the PR, plus a disposable
+# Postgres standing in for the CloudNativePG cluster home-cluster provides. Never deployed anywhere
+# real, so the credentials here are throwaway test values.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: coincollector
+resources:
+  - ../base
+  - postgres.yaml
+images:
+  # Loaded into kind from the CI build (`kind load docker-image coincollector:ci`).
+  - name: ghcr.io/peejaywk/coincollector
+    newName: coincollector
+    newTag: ci
+secretGenerator:
+  # Same name and key as the Secret CloudNativePG generates for a cluster named `coincollector-db`.
+  - name: coincollector-db-app
+    literals:
+      - uri=postgresql://coincollector:coincollector@coincollector-db-rw:5432/coincollector
+    options:
+      disableNameSuffixHash: true
