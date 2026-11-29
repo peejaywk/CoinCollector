@@ -10,3 +10,7 @@ spec:
     - name: http
       port: 3000
       targetPort: http
+    # Health (and later metrics) for in-cluster callers only. The Cloudflare Tunnel routes to `http`.
+    - name: internal
+      port: 3001
+      targetPort: internal

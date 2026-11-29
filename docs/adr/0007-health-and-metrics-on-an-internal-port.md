@@ -1,0 +1,5 @@
+# Health and metrics on an internal port, not exempt paths
+
+The app checks the Cloudflare Access token on every request (ADR 0005), but the kubelet's probes and Prometheus can't get one. So health and metrics must skip the check, and must be reachable only inside the cluster. We serve them on a second, internal port (3001) that the Cloudflare Tunnel never routes to. The app's port (3000) has no exempt paths at all.
+
+We rejected exempting `/api/health/*` and `/metrics` on the app's port and fencing them off in the manifests. The Cloudflare Tunnel runs in the app's namespace and forwards whole hostnames to the app's port, so a NetworkPolicy can't tell a probe from a tunnelled request: it can't filter by path. Blocking the paths would have to live in the tunnel's ingress rules in `home-cluster`, far from the code that exempts them, and an Access application with a bypass rule would then expose them publicly. A port that the tunnel isn't pointed at keeps the exemption and its fence together in this repo, and the app's port keeps a simple rule: no token, no entry.

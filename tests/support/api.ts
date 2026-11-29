@@ -1,6 +1,16 @@
-// A client for the app's HTTP API. It sends real Request objects to the Next.js route
-// handlers and reads back their Responses, so tests exercise the API exactly as the UI
-// and other callers see it, without starting a server.
+// A client for the app's HTTP API. It sends real Request objects through the app's proxy (the
+// Cloudflare Access check, src/proxy.ts) and then to the Next.js route handlers, and reads back
+// their Responses, so tests exercise the API exactly as the UI and other callers see it, without
+// starting a server.
+//
+// Every request carries a valid Cloudflare Access token for the collector by default. Pass
+// `{ token: null }` to send none, or `{ token: await accessToken({ ... }) }` to send another.
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import { NextRequest } from "next/server";
+import { ACCESS_TOKEN_HEADER, setAccessKeys } from "@/access/access";
+import { handleInternal } from "@/internal/handler";
+import { proxy } from "@/proxy";
+
 // `never` lets any route's own params type fit; the matched params are passed through as-is.
 type Handler = (request: Request, context: { params: Promise<never> }) => Response | Promise<Response>;
 // Response bodies are loosely typed so tests can read fields without a cast at every step.
@@ -9,13 +19,63 @@ type Json = any;
 type RouteModule = Partial<Record<"GET" | "POST" | "PATCH" | "PUT" | "DELETE", Handler>>;
 
 const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
-  { pattern: "/api/health/live", load: () => import("@/app/api/health/live/route") },
-  { pattern: "/api/health/ready", load: () => import("@/app/api/health/ready/route") },
   { pattern: "/api/locations", load: () => import("@/app/api/locations/route") },
   { pattern: "/api/locations/:id", load: () => import("@/app/api/locations/[id]/route") },
 ];
 
+// --- Cloudflare Access ------------------------------------------------------------------------
+
+/** The Access settings tests run with (set in vitest.config.ts). Made-up values, not a real team. */
+export const testAccess = {
+  teamDomain: "https://coincollector-test.cloudflareaccess.com",
+  audience: "test-aud-0123456789abcdef",
+  collectorEmail: "collector@example.com",
+} as const;
+
+// A signing key generated for this test run, published to the app as its only Access key, in
+// place of Cloudflare's. A second key the app has never seen stands in for a forger.
+const KEY_ID = "test-access-key";
+const signingKey = await generateKeyPair("RS256");
+const strangerKey = await generateKeyPair("RS256");
+setAccessKeys(createLocalJWKSet({ keys: [{ ...(await exportJWK(signingKey.publicKey)), kid: KEY_ID, alg: "RS256" }] }));
+
+export type TokenOptions = {
+  /** The identity's email. `null` leaves it out, as in a service token. */
+  email?: string | null;
+  audience?: string | string[];
+  issuer?: string;
+  /** Seconds from now until it expires; negative for an expired token. Default 1 hour. */
+  expiresIn?: number;
+  /** "stranger" signs with a key that isn't in the app's key set, under the same key id. */
+  signedBy?: "cloudflare" | "stranger";
+  keyId?: string;
+  claims?: JWTPayload;
+};
+
+/** Signs a Cloudflare Access token, valid for the collector unless the options say otherwise. */
+export async function accessToken(options: TokenOptions = {}): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const expiresIn = options.expiresIn ?? 3600;
+  const email = options.email === undefined ? testAccess.collectorEmail : options.email;
+  return new SignJWT({ ...(email === null ? {} : { email }), type: "app", country: "GB", ...options.claims })
+    .setProtectedHeader({ alg: "RS256", kid: options.keyId ?? KEY_ID })
+    .setIssuer(options.issuer ?? testAccess.teamDomain)
+    .setAudience(options.audience ?? [testAccess.audience])
+    .setSubject("00000000-0000-4000-8000-000000000001")
+    .setIssuedAt(Math.min(now, now + expiresIn - 60))
+    .setNotBefore(Math.min(now, now + expiresIn - 60))
+    .setExpirationTime(now + expiresIn)
+    .sign(options.signedBy === "stranger" ? strangerKey.privateKey : signingKey.privateKey);
+}
+
+// --- Requests ---------------------------------------------------------------------------------
+
 export type ApiResponse<T = Json> = { status: number; body: T };
+export type RequestOptions = {
+  /** The Access token to send. Default: a valid one for the collector. `null` sends none. */
+  token?: string | null;
+  headers?: Record<string, string>;
+};
 
 function match(pattern: string, path: string): Record<string, string> | null {
   const want = pattern.split("/");
@@ -29,29 +89,56 @@ function match(pattern: string, path: string): Record<string, string> | null {
   return params;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, rawBody?: string): Promise<ApiResponse<T>> {
+async function read<T>(response: Response): Promise<ApiResponse<T>> {
+  const text = await response.text();
+  return { status: response.status, body: (text ? JSON.parse(text) : undefined) as T };
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body: unknown,
+  rawBody: string | undefined,
+  options: RequestOptions = {},
+): Promise<ApiResponse<T>> {
   const url = new URL(path, "http://coincollector.test");
+  const headers = new Headers(options.headers);
+  const token = options.token === undefined ? await accessToken() : options.token;
+  if (token !== null) headers.set(ACCESS_TOKEN_HEADER, token);
+  if (rawBody !== undefined || body !== undefined) headers.set("content-type", "application/json");
+  const init = { method, headers, body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body)) };
+
+  // The proxy runs first, for every path, as it does in Next.js.
+  const proxied = await proxy(new NextRequest(url, init));
+  if (proxied.headers.get("x-middleware-next") !== "1") return read<T>(proxied);
+
   for (const route of routes) {
     const params = match(route.pattern, url.pathname);
     if (!params) continue;
     const handler = (await route.load())[method as keyof RouteModule];
     if (!handler) return { status: 405, body: undefined as T };
-    const init: RequestInit = { method };
-    if (rawBody !== undefined || body !== undefined) {
-      init.headers = { "content-type": "application/json" };
-      init.body = rawBody ?? JSON.stringify(body);
-    }
     const response = await handler(new Request(url, init), { params: Promise.resolve(params) as Promise<never> });
-    const text = await response.text();
-    return { status: response.status, body: (text ? JSON.parse(text) : undefined) as T };
+    return read<T>(response);
   }
   return { status: 404, body: undefined as T };
 }
 
+/** The app's port: everything the Cloudflare Tunnel routes to. */
 export const api = {
-  get: <T = Json>(path: string) => request<T>("GET", path),
-  post: <T = Json>(path: string, body: unknown) => request<T>("POST", path, body),
-  patch: <T = Json>(path: string, body: unknown) => request<T>("PATCH", path, body),
+  get: <T = Json>(path: string, options?: RequestOptions) => request<T>("GET", path, undefined, undefined, options),
+  post: <T = Json>(path: string, body: unknown, options?: RequestOptions) =>
+    request<T>("POST", path, body, undefined, options),
+  patch: <T = Json>(path: string, body: unknown, options?: RequestOptions) =>
+    request<T>("PATCH", path, body, undefined, options),
+  delete: <T = Json>(path: string, options?: RequestOptions) =>
+    request<T>("DELETE", path, undefined, undefined, options),
   /** Sends a body that isn't valid JSON. */
-  raw: <T = Json>(method: string, path: string, rawBody: string) => request<T>(method, path, undefined, rawBody),
+  raw: <T = Json>(method: string, path: string, rawBody: string, options?: RequestOptions) =>
+    request<T>(method, path, undefined, rawBody, options),
+};
+
+/** The internal port: health (and later metrics), reachable only inside the cluster. */
+export const internal = {
+  get: async <T = Json>(path: string) =>
+    read<T>(await handleInternal(new Request(new URL(path, "http://coincollector.internal")))),
 };

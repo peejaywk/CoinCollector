@@ -64,15 +64,25 @@ kubectl -n "$NAMESPACE" logs -l job-name=coincollector-migrate --prefix
 echo "Waiting for the app to roll out"
 kubectl -n "$NAMESPACE" rollout status deployment/coincollector --timeout=180s
 
-echo "Checking the health endpoints through the Service"
-kubectl -n "$NAMESPACE" port-forward service/coincollector 3000:3000 >/dev/null &
+echo "Checking the health endpoints on the Service's internal port"
+kubectl -n "$NAMESPACE" port-forward service/coincollector 3000:3000 3001:3001 >/dev/null &
 port_forward=$!
-for _ in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health/live 2>/dev/null && break; sleep 1; done
-curl -fsS http://127.0.0.1:3000/api/health/live; echo
-ready="$(curl -fsS http://127.0.0.1:3000/api/health/ready)"
+for _ in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:3001/api/health/live 2>/dev/null && break; sleep 1; done
+curl -fsS http://127.0.0.1:3001/api/health/live; echo
+ready="$(curl -fsS http://127.0.0.1:3001/api/health/ready)"
 echo "$ready"
 if ! echo "$ready" | grep -q '"status":"ok"'; then
   echo "::error::The readiness check didn't report ok"
   exit 1
 fi
-echo "Smoke test passed: migrations applied and the app is ready."
+
+echo "Checking that the app's port turns away requests without a Cloudflare Access token"
+for path in / /locations /api/locations /api/health/ready; do
+  status="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3000$path")"
+  echo "$path -> $status"
+  if [ "$status" != "403" ]; then
+    echo "::error::$path answered $status without an Access token; expected 403"
+    exit 1
+  fi
+done
+echo "Smoke test passed: migrations applied, the app is ready and it requires Cloudflare Access."
