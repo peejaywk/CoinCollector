@@ -1,0 +1,27 @@
+#!/bin/bash
+# Renders every Kustomize tree under deploy/ and validates it against the Kubernetes schemas.
+# Unknown fields (e.g. a misspelt `allowPrivilegeEscalation`) and missing required ones fail.
+set -euo pipefail
+
+# The Kubernetes version CI's kind cluster runs (see scripts/kind-smoke-test).
+KUBERNETES_VERSION="${KUBERNETES_VERSION:-1.37.0}"
+
+cd "$(dirname "$0")/.."
+
+validate() {
+  kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" "$@"
+}
+
+for tree in deploy/base deploy/kind; do
+  echo "Validating $tree"
+  kustomize build "$tree" | validate -
+done
+
+# Guards against the check silently passing everything: a manifest with a misspelt field must fail.
+echo "Checking that kubeconform rejects a broken manifest"
+broken='{"apiVersion":"v1","kind":"Service","metadata":{"name":"broken"},"spec":{"selector":{"app":"x"},"prots":[{"port":80}]}}'
+if echo "$broken" | validate - >/dev/null; then
+  echo "::error::kubeconform accepted a manifest with an unknown field"
+  exit 1
+fi
+echo "kubeconform rejected the broken manifest, as expected."

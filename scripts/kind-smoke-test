@@ -1,0 +1,78 @@
+#!/bin/bash
+# Deploys deploy/kind (the base plus a disposable Postgres) to a throwaway kind cluster, waits
+# for the migration Job to complete and the app to roll out, then checks its readiness endpoint.
+# Needs Docker, and the production image built as `coincollector:ci`. Fails on the first problem.
+#
+# Set KEEP_CLUSTER=1 to leave the cluster running afterwards for a look around.
+set -euo pipefail
+
+CLUSTER="${CLUSTER:-coincollector-smoke}"
+# kind 0.33.0's default node image, pinned by digest. Keep in step with scripts/validate-manifests.
+NODE_IMAGE="kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
+NAMESPACE=coincollector
+IMAGE=coincollector:ci
+
+cd "$(dirname "$0")/.."
+
+diagnostics() {
+  echo "::group::Cluster diagnostics"
+  kubectl -n "$NAMESPACE" get all || true
+  kubectl -n "$NAMESPACE" get events --sort-by=.metadata.creationTimestamp || true
+  kubectl -n "$NAMESPACE" describe pods || true
+  for pod in $(kubectl -n "$NAMESPACE" get pods -o name 2>/dev/null); do
+    echo "--- logs: $pod"
+    kubectl -n "$NAMESPACE" logs "$pod" --all-containers --prefix --tail=100 || true
+  done
+  echo "::endgroup::"
+}
+
+cleanup() {
+  status=$?
+  [ -n "${port_forward:-}" ] && kill "$port_forward" 2>/dev/null || true
+  [ "$status" -ne 0 ] && diagnostics
+  if [ -z "${KEEP_CLUSTER:-}" ]; then kind delete cluster --name "$CLUSTER" || true; fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --wait 120s
+kind load docker-image "$IMAGE" --name "$CLUSTER"
+
+kustomize build deploy/kind > "${TMPDIR:-/tmp}/coincollector-kind.yaml"
+# Postgres goes first, as CloudNativePG's cluster would already be running, so the migration
+# Job's first attempt counts.
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f "${TMPDIR:-/tmp}/coincollector-kind.yaml" -l app=coincollector-db
+kubectl -n "$NAMESPACE" rollout status deployment/coincollector-db --timeout=120s
+kubectl apply -f "${TMPDIR:-/tmp}/coincollector-kind.yaml"
+
+echo "Waiting for the migration Job"
+deadline=$((SECONDS + 300))
+until kubectl -n "$NAMESPACE" wait job/coincollector-migrate --for=condition=Complete --timeout=5s >/dev/null 2>&1; do
+  if [ "$(kubectl -n "$NAMESPACE" get job/coincollector-migrate \
+        -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}')" = "True" ]; then
+    echo "::error::The migration Job failed"
+    exit 1
+  fi
+  if [ "$SECONDS" -gt "$deadline" ]; then
+    echo "::error::The migration Job didn't complete within 5 minutes"
+    exit 1
+  fi
+done
+kubectl -n "$NAMESPACE" logs -l job-name=coincollector-migrate --prefix
+
+echo "Waiting for the app to roll out"
+kubectl -n "$NAMESPACE" rollout status deployment/coincollector --timeout=180s
+
+echo "Checking the health endpoints through the Service"
+kubectl -n "$NAMESPACE" port-forward service/coincollector 3000:3000 >/dev/null &
+port_forward=$!
+for _ in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health/live 2>/dev/null && break; sleep 1; done
+curl -fsS http://127.0.0.1:3000/api/health/live; echo
+ready="$(curl -fsS http://127.0.0.1:3000/api/health/ready)"
+echo "$ready"
+if ! echo "$ready" | grep -q '"status":"ok"'; then
+  echo "::error::The readiness check didn't report ok"
+  exit 1
+fi
+echo "Smoke test passed: migrations applied and the app is ready."

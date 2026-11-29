@@ -1,0 +1,77 @@
+# A throwaway Postgres for the smoke test only. Its data lives in an emptyDir.
+apiVersion: v1
+kind: Service
+metadata:
+  name: coincollector-db-rw
+  labels:
+    app: coincollector-db
+spec:
+  selector:
+    app: coincollector-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coincollector-db
+  labels:
+    app: coincollector-db
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: coincollector-db
+  template:
+    metadata:
+      labels:
+        app: coincollector-db
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999 # the image's `postgres` user
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:18.7-bookworm
+          env:
+            - name: POSTGRES_USER
+              value: coincollector
+            - name: POSTGRES_PASSWORD
+              value: coincollector
+            - name: POSTGRES_DB
+              value: coincollector
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "coincollector", "-d", "coincollector"]
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: run
+              mountPath: /var/run/postgresql
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: run
+          emptyDir: {}

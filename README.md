@@ -6,7 +6,7 @@ It is one Next.js app (UI and API together) plus Postgres.
 
 ## Developing with DevPod
 
-The dev container is defined in [`.devcontainer/`](.devcontainer/): a Compose project with a `workspace` container and a `postgres` service. The base images are multi-arch, so it runs the same on macOS (arm64) and Linux (amd64). Tool versions (Node, pnpm, gitleaks, Trivy) are pinned in [`mise.toml`](mise.toml), as in `home-cluster`, and baked into the image.
+The dev container is defined in [`.devcontainer/`](.devcontainer/): a Compose project with a `workspace` container and a `postgres` service. The base images are multi-arch, so it runs the same on macOS (arm64) and Linux (amd64). Tool versions (Node, pnpm, gitleaks, Trivy, kind, kubectl, Kustomize, kubeconform, the Docker CLI) are pinned in [`mise.toml`](mise.toml), as in `home-cluster`, and baked into the image.
 
 The workspace image is prebuilt and published to GHCR as `ghcr.io/peejaywk/coincollector-devcontainer`, so DevPod pulls it instead of building it. If it can't be pulled, Compose builds it from [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) instead. CI runs its checks inside the same image.
 
@@ -53,6 +53,8 @@ Run these inside the dev container, from `/workspaces/CoinCollector`:
 | `gitleaks git .` | Scans the git history for secrets, as CI does |
 | `docker build -t coincollector .` | Builds the production image (uses Docker-in-Docker) |
 | `trivy image --severity HIGH,CRITICAL --ignore-unfixed coincollector` | Scans that image, as CI does |
+| `scripts/validate-manifests` | Renders `deploy/` with Kustomize and validates it with kubeconform, as CI does |
+| `docker build -t coincollector:ci . && scripts/kind-smoke-test` | Deploys `deploy/kind` to a throwaway kind cluster and checks the app is healthy, as CI does |
 
 ### Changing the dev container
 
@@ -78,6 +80,16 @@ devpod delete coincollector
 - **Lint, typecheck and test**: inside that image, with a Postgres service
 - **Secret scan**: gitleaks over the full git history, plus a self-check that it catches a planted fake secret
 - **Build and scan production image**: builds the root [`Dockerfile`](Dockerfile) and fails on high or critical vulnerabilities that have a fix available
+- **Validate manifests**: renders [`deploy/`](deploy/) and validates it against the Kubernetes schemas with kubeconform in strict mode (unknown fields fail), plus a self-check that it rejects a broken manifest
+- **Deploy to kind**: deploys [`deploy/kind`](deploy/kind/) to a throwaway kind cluster with the PR's image, and fails unless the migration Job completes, the app rolls out and `/api/health/ready` reports `ok`
+
+## Kubernetes manifests
+
+[`deploy/base`](deploy/base/) is the Kustomize base that `home-cluster` deploys ([ADR 0004](docs/adr/0004-manifests-shipped-as-oci-artifacts.md)): the `coincollector` namespace, a Deployment, a Service on port 3000 and the migration Job. Everything runs as the image's non-root `node` user with a read-only root filesystem, no privilege escalation and all capabilities dropped, and has resource requests and limits. The image tag is pinned in `kustomization.yaml`; the release pipeline sets it.
+
+- **Database**: the base expects the Secret CloudNativePG generates for a cluster named `coincollector-db`: `coincollector-db-app`, with the connection string under `uri`. `home-cluster` provides the cluster.
+- **Migrations** ([ADR 0003](docs/adr/0003-one-nextjs-app-not-microservices.md)): the `coincollector-migrate` Job runs `node src/db/migrate.ts`. The app's pods start with an init container, `node src/db/migrate.ts --wait`, that waits until every migration in their image has been applied, so they never serve against an old schema. The Job carries Flux's `force` annotation, so Flux recreates it (and reruns the migrations) when a release changes the image.
+- **[`deploy/kind`](deploy/kind/)**: the base plus a disposable Postgres in an emptyDir and the PR's `coincollector:ci` image. CI's smoke test uses it; it's never deployed anywhere real, so its credentials are throwaway test values.
 
 ## Health endpoints
 

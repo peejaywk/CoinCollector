@@ -1,0 +1,16 @@
+# The Kustomize base for CoinCollector (ADR 0004). home-cluster deploys it per cluster and
+# supplies the database: a CloudNativePG cluster named `coincollector-db`, whose generated
+# `coincollector-db-app` Secret holds the connection string under `uri`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: coincollector
+resources:
+  - namespace.yaml
+  - migration-job.yaml
+  - deployment.yaml
+  - service.yaml
+images:
+  # The release pipeline sets this to the release's version. Never `latest`.
+  - name: coincollector
+    newName: ghcr.io/peejaywk/coincollector
+    newTag: 0.0.0
