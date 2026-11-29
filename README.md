@@ -96,6 +96,19 @@ devpod delete coincollector
 - `GET /api/health/live` — liveness: the process is serving requests. It doesn't touch the database.
 - `GET /api/health/ready` — readiness: returns `503` when the database is unreachable.
 
+## Catalogue API
+
+The catalogue holds **Types** and their **Issues** (see [`GLOSSARY.md`](GLOSSARY.md)). For now they're entered by hand, so their **Origin** is `hand_entered`; Numista import fills the N#, Numista issue ids, image credits and last-refreshed time later. The UI at `/catalogue` browses by issuer, then Type, then Issue.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/issuers` | Issuers with how many Types each has |
+| `GET /api/types?issuer=…` | Types, optionally one issuer's, each with its Issue count |
+| `POST /api/types` | Creates a Type (issuer and title required) |
+| `GET` / `PATCH` / `DELETE /api/types/:id` | Reads a Type with its Issues, edits some of its fields, or deletes it with its Issues |
+| `POST /api/types/:id/issues` | Adds an Issue: `year` when dated, `yearFrom` and `yearTo` when undated |
+| `GET` / `PATCH` / `DELETE /api/issues/:id` | Reads an Issue with its Type, edits it, or deletes it |
+
 ## Tests
 
 Tests go through the app's HTTP API ([`tests/support/api.ts`](tests/support/api.ts) sends real `Request`s to the route handlers) and run against a real Postgres. Before the run, a template database is migrated once. Each test then gets its own fresh copy of it, so tests never see each other's data. Assert on API responses and later reads, never on database rows.
