@@ -75,9 +75,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: Scan the full git history with gitleaks
+        # `--log-opts=HEAD` scans every commit reachable from the commit under test, which is all
+        # of main's history plus this PR's commits. Without it, gitleaks scans `--all`, which
+        # includes every other branch the checkout fetched, so one PR's finding would fail all PRs.
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          gitleaks git --redact --no-banner --verbose .
+          gitleaks git --redact --no-banner --verbose --log-opts=HEAD .
       - name: Check that gitleaks catches a planted secret
         # Guards against the scan silently passing everything. The fake token is generated here
         # and never committed.
