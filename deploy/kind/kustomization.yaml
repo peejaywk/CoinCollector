@@ -19,3 +19,12 @@ secretGenerator:
       - uri=postgresql://coincollector:coincollector@coincollector-db-rw:5432/coincollector
     options:
       disableNameSuffixHash: true
+  # Made-up Access settings, so the app starts. Nothing can sign a token for them, so the smoke
+  # test also checks that the app's port turns away requests.
+  - name: coincollector-access
+    literals:
+      - team-domain=https://coincollector-smoke.cloudflareaccess.com
+      - audience=smoke-test-aud
+      - collector-email=collector@example.com
+    options:
+      disableNameSuffixHash: true
