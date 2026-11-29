@@ -13,6 +13,11 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
   { pattern: "/api/health/ready", load: () => import("@/app/api/health/ready/route") },
   { pattern: "/api/locations", load: () => import("@/app/api/locations/route") },
   { pattern: "/api/locations/:id", load: () => import("@/app/api/locations/[id]/route") },
+  { pattern: "/api/issuers", load: () => import("@/app/api/issuers/route") },
+  { pattern: "/api/types", load: () => import("@/app/api/types/route") },
+  { pattern: "/api/types/:id", load: () => import("@/app/api/types/[id]/route") },
+  { pattern: "/api/types/:id/issues", load: () => import("@/app/api/types/[id]/issues/route") },
+  { pattern: "/api/issues/:id", load: () => import("@/app/api/issues/[id]/route") },
 ];
 
 export type ApiResponse<T = Json> = { status: number; body: T };
@@ -52,6 +57,7 @@ export const api = {
   get: <T = Json>(path: string) => request<T>("GET", path),
   post: <T = Json>(path: string, body: unknown) => request<T>("POST", path, body),
   patch: <T = Json>(path: string, body: unknown) => request<T>("PATCH", path, body),
+  delete: <T = Json>(path: string) => request<T>("DELETE", path),
   /** Sends a body that isn't valid JSON. */
   raw: <T = Json>(method: string, path: string, rawBody: string) => request<T>(method, path, undefined, rawBody),
 };

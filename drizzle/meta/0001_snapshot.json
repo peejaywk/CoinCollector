@@ -1,0 +1,454 @@
+{
+  "id": "d3a8aa31-d29f-4cdc-81d3-945b56d388f3",
+  "prevId": "ac6f6f24-fd75-4176-9ee7-46299de80d3f",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.issues": {
+      "name": "issues",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "type_id": {
+          "name": "type_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "origin",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "numista_issue_id": {
+          "name": "numista_issue_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "year_from": {
+          "name": "year_from",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "year_to": {
+          "name": "year_to",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mint_mark": {
+          "name": "mint_mark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mintage": {
+          "name": "mintage",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "comment": {
+          "name": "comment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "issues_type_id": {
+          "name": "issues_type_id",
+          "columns": [
+            {
+              "expression": "type_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "issues_numista_issue_id_unique": {
+          "name": "issues_numista_issue_id_unique",
+          "columns": [
+            {
+              "expression": "numista_issue_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "issues_type_id_types_id_fk": {
+          "name": "issues_type_id_types_id_fk",
+          "tableFrom": "issues",
+          "tableTo": "types",
+          "columnsFrom": [
+            "type_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "issues_dated_or_undated": {
+          "name": "issues_dated_or_undated",
+          "value": "(\"issues\".\"year\" IS NOT NULL AND \"issues\".\"year_from\" IS NULL AND \"issues\".\"year_to\" IS NULL)\n        OR (\"issues\".\"year\" IS NULL AND \"issues\".\"year_from\" IS NOT NULL AND \"issues\".\"year_to\" IS NOT NULL\n          AND \"issues\".\"year_from\" <= \"issues\".\"year_to\")"
+        },
+        "issues_mintage_not_negative": {
+          "name": "issues_mintage_not_negative",
+          "value": "\"issues\".\"mintage\" IS NULL OR \"issues\".\"mintage\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.locations": {
+      "name": "locations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "locations_name_unique": {
+          "name": "locations_name_unique",
+          "columns": [
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.types": {
+      "name": "types",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "origin": {
+          "name": "origin",
+          "type": "origin",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "numista_id": {
+          "name": "numista_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "issuer": {
+          "name": "issuer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "denomination": {
+          "name": "denomination",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "year_from": {
+          "name": "year_from",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "year_to": {
+          "name": "year_to",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "composition": {
+          "name": "composition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "weight_grams": {
+          "name": "weight_grams",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "diameter_mm": {
+          "name": "diameter_mm",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thickness_mm": {
+          "name": "thickness_mm",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shape": {
+          "name": "shape",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obverse_image_url": {
+          "name": "obverse_image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obverse_thumbnail_url": {
+          "name": "obverse_thumbnail_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obverse_copyright": {
+          "name": "obverse_copyright",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obverse_copyright_url": {
+          "name": "obverse_copyright_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obverse_licence_name": {
+          "name": "obverse_licence_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "obverse_licence_url": {
+          "name": "obverse_licence_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reverse_image_url": {
+          "name": "reverse_image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reverse_thumbnail_url": {
+          "name": "reverse_thumbnail_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reverse_copyright": {
+          "name": "reverse_copyright",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reverse_copyright_url": {
+          "name": "reverse_copyright_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reverse_licence_name": {
+          "name": "reverse_licence_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reverse_licence_url": {
+          "name": "reverse_licence_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_refreshed_at": {
+          "name": "last_refreshed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "types_numista_id_unique": {
+          "name": "types_numista_id_unique",
+          "columns": [
+            {
+              "expression": "numista_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "types_issuer": {
+          "name": "types_issuer",
+          "columns": [
+            {
+              "expression": "issuer",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "types_year_range": {
+          "name": "types_year_range",
+          "value": "\"types\".\"year_from\" IS NULL OR \"types\".\"year_to\" IS NULL OR \"types\".\"year_from\" <= \"types\".\"year_to\""
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.origin": {
+      "name": "origin",
+      "schema": "public",
+      "values": [
+        "numista",
+        "hand_entered"
+      ]
+    }
+  },
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
