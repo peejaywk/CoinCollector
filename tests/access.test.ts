@@ -21,7 +21,23 @@ describe("Cloudflare Access", () => {
 
   describe("rejects a request", () => {
     it("without a token, on API routes, pages and static assets alike", async () => {
-      for (const path of ["/api/locations", "/api/locations/6f1d3c1e-8a52-4c38-9c36-0d4f7c1b2a90", "/", "/locations", "/_next/static/chunks/app.js", "/favicon.ico"]) {
+      const id = "6f1d3c1e-8a52-4c38-9c36-0d4f7c1b2a90";
+      for (const path of [
+        "/api/locations",
+        `/api/locations/${id}`,
+        "/api/issuers",
+        "/api/types",
+        `/api/types/${id}`,
+        `/api/types/${id}/issues`,
+        `/api/issues/${id}`,
+        "/",
+        "/locations",
+        "/catalogue",
+        "/catalogue/types/new",
+        `/catalogue/types/${id}`,
+        "/_next/static/chunks/app.js",
+        "/favicon.ico",
+      ]) {
         expect(await api.get(path, { token: null }), path).toEqual(forbidden);
       }
     });
@@ -29,6 +45,10 @@ describe("Cloudflare Access", () => {
     it("that would change data, and doesn't change it", async () => {
       expect(await api.post("/api/locations", { name: "Album 2" }, { token: null })).toEqual(forbidden);
       expect((await api.get("/api/locations")).body.locations).toEqual([]);
+
+      const type = { issuer: "Republic of Testland", title: "1 Florin", denomination: "1 Florin" };
+      expect(await api.post("/api/types", type, { token: null })).toEqual(forbidden);
+      expect((await api.get("/api/types")).body.types).toEqual([]);
     });
 
     it.each([

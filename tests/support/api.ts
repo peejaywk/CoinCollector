@@ -21,6 +21,11 @@ type RouteModule = Partial<Record<"GET" | "POST" | "PATCH" | "PUT" | "DELETE", H
 const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
   { pattern: "/api/locations", load: () => import("@/app/api/locations/route") },
   { pattern: "/api/locations/:id", load: () => import("@/app/api/locations/[id]/route") },
+  { pattern: "/api/issuers", load: () => import("@/app/api/issuers/route") },
+  { pattern: "/api/types", load: () => import("@/app/api/types/route") },
+  { pattern: "/api/types/:id", load: () => import("@/app/api/types/[id]/route") },
+  { pattern: "/api/types/:id/issues", load: () => import("@/app/api/types/[id]/issues/route") },
+  { pattern: "/api/issues/:id", load: () => import("@/app/api/issues/[id]/route") },
 ];
 
 // --- Cloudflare Access ------------------------------------------------------------------------

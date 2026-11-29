@@ -1,0 +1,197 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { send } from "@/lib/send";
+import { IssueForm } from "../../issue-form";
+import { issueLabel, issuerHref, originLabel, yearRange, type CatalogueType, type Issue } from "../../labels";
+import { TypeForm } from "../../type-form";
+
+/** Browsing step three: one Type, its details and its Issues. */
+export function TypeView({ id }: { id: string }) {
+  const router = useRouter();
+  const [type, setType] = useState<CatalogueType | null>(null);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [missing, setMissing] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editingIssueId, setEditingIssueId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    const response = await fetch(`/api/types/${id}`);
+    if (response.status === 404) return setMissing(true);
+    try {
+      if (!response.ok) throw new Error(`Request failed (${response.status})`);
+      const data = await response.json();
+      setType(data.type);
+      setIssues(data.issues);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial load from the API
+    void refresh();
+  }, [refresh]);
+
+  async function deleteType() {
+    if (!type) return;
+    const count = issues.length === 0 ? "" : ` and its ${issues.length} ${issues.length === 1 ? "Issue" : "Issues"}`;
+    if (!window.confirm(`Delete “${type.title}”${count}? This can’t be undone.`)) return;
+    try {
+      await send(`/api/types/${type.id}`, "DELETE");
+      router.push(issuerHref(type.issuer));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function deleteIssue(issue: Issue) {
+    if (!window.confirm(`Delete the ${issueLabel(issue)} Issue? This can’t be undone.`)) return;
+    setError(null);
+    try {
+      await send(`/api/issues/${issue.id}`, "DELETE");
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  if (missing) {
+    return (
+      <>
+        <h1>Type not found</h1>
+        <p>
+          <Link href="/catalogue">Back to the catalogue</Link>
+        </p>
+      </>
+    );
+  }
+  if (!type) return error ? <p className="error">{error}</p> : <p className="hint">Loading…</p>;
+
+  const details: Array<[string, string | null]> = [
+    ["Issuer", type.issuer],
+    ["Denomination", type.denomination],
+    ["Years", yearRange(type.yearFrom, type.yearTo)],
+    ["Composition", type.composition],
+    ["Weight", type.weightGrams === null ? null : `${type.weightGrams} g`],
+    ["Diameter", type.diameterMm === null ? null : `${type.diameterMm} mm`],
+    ["Thickness", type.thicknessMm === null ? null : `${type.thicknessMm} mm`],
+    ["Shape", type.shape],
+  ];
+
+  return (
+    <>
+      <nav className="breadcrumbs" aria-label="Breadcrumbs">
+        <Link href="/catalogue">Catalogue</Link>
+        <Link href={issuerHref(type.issuer)}>{type.issuer}</Link>
+      </nav>
+      <h1>{type.title}</h1>
+      <p className="row">
+        <span className="badge">Origin: {originLabel(type.origin)}</span>
+        {type.numistaId !== null && (
+          <span className="hint">
+            N# {type.numistaId} · Source: <a href={`https://en.numista.com/${type.numistaId}`}>Numista</a>
+          </span>
+        )}
+      </p>
+
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+
+      {editing ? (
+        <TypeForm
+          type={type}
+          submitLabel="Save"
+          onSaved={() => {
+            setEditing(false);
+            void refresh();
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <>
+          <dl className="details">
+            {details
+              .filter(([, value]) => value !== null)
+              .map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+          </dl>
+          {type.notes && <p className="notes">{type.notes}</p>}
+          <div className="row">
+            <button type="button" className="secondary" onClick={() => setEditing(true)}>
+              Edit Type
+            </button>
+            <button type="button" className="danger" onClick={deleteType}>
+              Delete Type
+            </button>
+          </div>
+        </>
+      )}
+
+      <h2>Issues</h2>
+      {issues.length === 0 ? (
+        <p className="hint">No Issues yet.</p>
+      ) : (
+        <ul className="list">
+          {issues.map((issue) =>
+            editingIssueId === issue.id ? (
+              <li key={issue.id}>
+                <IssueForm
+                  typeId={type.id}
+                  issue={issue}
+                  submitLabel="Save"
+                  onSaved={() => {
+                    setEditingIssueId(null);
+                    void refresh();
+                  }}
+                  onCancel={() => setEditingIssueId(null)}
+                />
+              </li>
+            ) : (
+              <li key={issue.id} className="row">
+                <span className="grow">
+                  <strong>{issueLabel(issue)}</strong>
+                  <span className="hint small block">
+                    {[
+                      issue.mintage === null ? null : `Mintage ${issue.mintage.toLocaleString("en-GB")}`,
+                      issue.comment,
+                      originLabel(issue.origin),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setEditingIssueId(issue.id);
+                    setError(null);
+                  }}
+                >
+                  Edit
+                </button>
+                <button type="button" className="secondary" onClick={() => deleteIssue(issue)}>
+                  Delete
+                </button>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+
+      <h3>Add an Issue</h3>
+      <IssueForm typeId={type.id} submitLabel="Add Issue" onSaved={() => void refresh()} />
+    </>
+  );
+}
