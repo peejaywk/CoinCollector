@@ -6,14 +6,16 @@ import { useCallback, useEffect, useState } from "react";
 import { send } from "@/lib/send";
 import { issuerHref } from "../../catalogue/labels";
 import { ItemForm } from "../item-form";
-import { FINISH_LABELS, itemTitle, priceLabel, type Item } from "../labels";
+import { FINISH_LABELS, ITEM_STATUS_LABELS, itemTitle, priceLabel, type Item } from "../labels";
+import { StatusForm } from "./status-form";
 
-/** One Item: its details, with editing, moving and deleting. */
+/** One Item: its details, with editing, moving, changing its status and deleting. */
 export function ItemView({ id }: { id: string }) {
   const router = useRouter();
   const [item, setItem] = useState<Item | null>(null);
   const [missing, setMissing] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [changingStatus, setChangingStatus] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -43,6 +45,15 @@ export function ItemView({ id }: { id: string }) {
     }
   }
 
+  async function revertToOwned() {
+    if (!item) return;
+    try {
+      setItem((await send(`/api/items/${item.id}/status`, "PUT", { status: "owned" })).item);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   if (missing) {
     return (
       <>
@@ -57,6 +68,9 @@ export function ItemView({ id }: { id: string }) {
 
   const type = item.issue.type;
   const details: Array<[string, string | null]> = [
+    ["Status", ITEM_STATUS_LABELS[item.status]],
+    [item.status === "owned" ? "" : `${ITEM_STATUS_LABELS[item.status]} on`, item.statusDate],
+    ["Sale price", item.sale ? priceLabel(item.sale.price, item.sale.currency) : null],
     ["Grade", item.grade],
     ["Finish", FINISH_LABELS[item.finish]],
     ["Slab grade", item.slabGrade ? `${item.slabGrade.company} ${item.slabGrade.grade}` : null],
@@ -93,6 +107,15 @@ export function ItemView({ id }: { id: string }) {
           }}
           onCancel={() => setEditing(false)}
         />
+      ) : changingStatus ? (
+        <StatusForm
+          item={item}
+          onSaved={(saved) => {
+            setItem(saved);
+            setChangingStatus(false);
+          }}
+          onCancel={() => setChangingStatus(false)}
+        />
       ) : (
         <>
           <dl className="details">
@@ -116,6 +139,15 @@ export function ItemView({ id }: { id: string }) {
             <button type="button" className="secondary" onClick={() => setEditing(true)}>
               Edit or move
             </button>
+            {item.status === "owned" ? (
+              <button type="button" className="secondary" onClick={() => setChangingStatus(true)}>
+                Sold, swapped or lost
+              </button>
+            ) : (
+              <button type="button" className="secondary" onClick={revertToOwned}>
+                Back to Owned
+              </button>
+            )}
             <button type="button" className="danger" onClick={deleteItem}>
               Delete Item
             </button>
