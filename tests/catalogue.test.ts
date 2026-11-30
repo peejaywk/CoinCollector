@@ -173,6 +173,7 @@ describe("hand-entered Issues", () => {
       id: expect.any(String),
       typeId: type.id,
       origin: "hand_entered",
+      numistaIssueId: null,
       dated: true,
       year: 1967,
       yearFrom: null,

@@ -82,6 +82,14 @@ spec:
                 secretKeyRef:
                   name: coincollector-access
                   key: collector-email
+            # Numista API key (optional). Without it the app runs, but searching and importing from
+            # Numista explain that it isn't set up. home-cluster supplies the Secret; see kustomization.yaml.
+            - name: NUMISTA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: coincollector-numista
+                  key: api-key
+                  optional: true
           startupProbe:
             httpGet:
               path: /api/health/live

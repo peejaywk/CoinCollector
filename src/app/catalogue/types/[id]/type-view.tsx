@@ -14,6 +14,7 @@ import {
   type CatalogueType,
   type Issue,
 } from "../../labels";
+import { NumistaSide } from "../../numista-photo";
 import { TypeForm } from "../../type-form";
 
 /** Browsing step three: one Type, its details and its Issues. */
@@ -79,6 +80,7 @@ export function TypeView({ id }: { id: string }) {
   }
   if (!type) return error ? <p className="error">{error}</p> : <p className="hint">Loading…</p>;
 
+  const imported = type.origin === "numista";
   const details: Array<[string, string | null]> = [
     ["Issuer", type.issuer],
     ["Denomination", type.denomination],
@@ -112,6 +114,12 @@ export function TypeView({ id }: { id: string }) {
           </span>
         )}
       </p>
+      {(type.images.obverse || type.images.reverse) && (
+        <div className="numista-images">
+          {type.images.obverse && <NumistaSide label="Obverse" image={type.images.obverse} />}
+          {type.images.reverse && <NumistaSide label="Reverse" image={type.images.reverse} />}
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="error">
@@ -142,10 +150,18 @@ export function TypeView({ id }: { id: string }) {
               ))}
           </dl>
           {type.notes && <p className="notes">{type.notes}</p>}
+          {imported && (
+            <p className="hint small">
+              Imported from Numista, so its details and Numista’s Issues can’t be edited here. You can add your own
+              Issues.
+            </p>
+          )}
           <div className="row">
-            <button type="button" className="secondary" onClick={() => setEditing(true)}>
-              Edit Type
-            </button>
+            {!imported && (
+              <button type="button" className="secondary" onClick={() => setEditing(true)}>
+                Edit Type
+              </button>
+            )}
             <button type="button" className="danger" onClick={deleteType}>
               Delete Type
             </button>
@@ -190,19 +206,23 @@ export function TypeView({ id }: { id: string }) {
                 <Link href={`/items/new?issue=${issue.id}`} className="button">
                   Add Item
                 </Link>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    setEditingIssueId(issue.id);
-                    setError(null);
-                  }}
-                >
-                  Edit
-                </button>
-                <button type="button" className="secondary" onClick={() => deleteIssue(issue)}>
-                  Delete
-                </button>
+                {issue.origin === "hand_entered" && (
+                  <>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        setEditingIssueId(issue.id);
+                        setError(null);
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button type="button" className="secondary" onClick={() => deleteIssue(issue)}>
+                      Delete
+                    </button>
+                  </>
+                )}
               </li>
             ),
           )}

@@ -102,3 +102,8 @@ textarea {
   font: inherit; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem;
   background: transparent; color: inherit; resize: vertical;
 }
+
+.numista-photo { display: inline-flex; flex: none; }
+.numista-photo img { border-radius: 0.5rem; object-fit: contain; background: var(--line); }
+.numista-images { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
+.numista-side { margin: 0; display: grid; gap: 0.25rem; max-width: 140px; }
