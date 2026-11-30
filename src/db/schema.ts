@@ -95,6 +95,11 @@ export const issues = pgTable(
     mintMark: text("mint_mark"),
     mintage: bigint("mintage", { mode: "number" }),
     comment: text("comment"),
+    /**
+     * When a refresh found that Numista no longer lists this Issue. It's kept, rather than deleted,
+     * because it still has Items. Null while Numista lists it, and always null for hand-added Issues.
+     */
+    removedFromNumistaAt: timestamp("removed_from_numista_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
