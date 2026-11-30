@@ -6,6 +6,7 @@ import { z } from "zod";
 import { IssueNotFound } from "@/catalogue/catalogue";
 import { getDb } from "@/db/client";
 import { issues, items, locations, types } from "@/db/schema";
+import { deleteItemPhotos } from "./photos";
 import type { Finish, Grade } from "./grades";
 import type { ItemEdit, ItemFilter, ItemInput } from "./validation";
 
@@ -173,11 +174,16 @@ export async function editItem(id: string, edit: ItemEdit): Promise<Item> {
   return getItem(id);
 }
 
-/** Deletes an Item entered by mistake. */
+/** Deletes an Item entered by mistake, with its photos. */
 export async function deleteItem(id: string): Promise<void> {
   if (!isUuid(id)) throw new ItemNotFound();
-  const deleted = await getDb().delete(items).where(eq(items.id, id)).returning({ id: items.id });
-  if (deleted.length === 0) throw new ItemNotFound();
+  await getDb().transaction(async (tx) => {
+    const [item] = await tx.select({ id: items.id }).from(items).where(eq(items.id, id)).for("update");
+    if (!item) throw new ItemNotFound();
+    // Photos leave the bucket first. If that fails, the Item stays and can be deleted again.
+    await deleteItemPhotos(tx, id);
+    await tx.delete(items).where(eq(items.id, id));
+  });
 }
 
 // Rules

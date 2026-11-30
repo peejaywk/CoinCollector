@@ -41,9 +41,26 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U coincollector -d coincollector"
           --health-interval 2s --health-timeout 5s --health-retries 30
+      # A local S3-compatible server for the Item photo tests (ADR 0008): CI never calls AWS. Same
+      # pinned image and made-up root key as .devcontainer/compose.yaml.
+      s3:
+        image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+        env:
+          ROOT_ACCESS_KEY_ID: devaccesskey
+          ROOT_SECRET_ACCESS_KEY: devsecretkey
+          VGW_REGION: eu-west-2
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /data
+          VGW_BACKEND_ARGS: --sidecar /meta
+        volumes:
+          - s3-data:/data
+          - s3-meta:/meta
     env:
       DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/coincollector
       TEST_DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/postgres
+      TEST_S3_ENDPOINT: http://s3:7070
+      TEST_S3_ACCESS_KEY_ID: devaccesskey
+      TEST_S3_SECRET_ACCESS_KEY: devsecretkey
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: pnpm-store
@@ -56,7 +73,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - name: Unit and API tests (against Postgres)
+      - name: Unit and API tests (against Postgres and the S3-compatible server)
         run: pnpm test
       - name: Migrations apply cleanly
         run: pnpm db:migrate

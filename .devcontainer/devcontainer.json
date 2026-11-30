@@ -7,11 +7,15 @@
   "features": {
     "ghcr.io/devcontainers/features/docker-in-docker:2": {}
   },
-  "forwardPorts": [3000],
+  "forwardPorts": [3000, "s3:7070"],
   "portsAttributes": {
     "3000": {
       "label": "Application",
       "onAutoForward": "notify"
+    },
+    "s3:7070": {
+      "label": "Local S3 (Item photos)",
+      "onAutoForward": "silent"
     }
   },
   "postCreateCommand": "scripts/setup"

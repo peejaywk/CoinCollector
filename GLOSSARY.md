@@ -63,6 +63,10 @@ _Avoid_: Storage, container
 **Position**:
 Free-text detail of where an **Item** sits within its **Location**, e.g. "page 4, slot 12".
 
+**Item photo**:
+The collector's own photo of an **Item**, kept in the photo bucket and shown through a short-lived signed URL.
+_Avoid_: Image (reserved for **Numista**'s obverse and reverse images of a **Type**), picture
+
 **Acquisition**:
 How the collector got an **Item**: date, **Acquisition source**, price paid and currency. Every part is optional.
 
