@@ -46,6 +46,7 @@ describe("hand-entered Types", () => {
       images: { obverse: null, reverse: null },
       lastRefreshedAt: null,
       issueCount: 0,
+      itemCount: 0,
     });
 
     const read = await api.get(`/api/types/${type.id}`);
@@ -179,6 +180,7 @@ describe("hand-entered Issues", () => {
       mintMark: "H",
       mintage: 146_490_400,
       comment: "Heaton",
+      itemCount: 0,
     });
 
     const read = await api.get(`/api/types/${type.id}`);

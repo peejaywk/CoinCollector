@@ -192,11 +192,23 @@ The catalogue holds **Types** and their **Issues** (see [`GLOSSARY.md`](GLOSSARY
 | Request | What it does |
 | --- | --- |
 | `GET /api/issuers` | Issuers with how many Types each has |
-| `GET /api/types?issuer=…` | Types, optionally one issuer's, each with its Issue count |
+| `GET /api/types?issuer=…` | Types, optionally one issuer's, each with its Issue and Item counts |
 | `POST /api/types` | Creates a Type (issuer and title required) |
-| `GET` / `PATCH` / `DELETE /api/types/:id` | Reads a Type with its Issues, edits some of its fields, or deletes it with its Issues |
+| `GET` / `PATCH` / `DELETE /api/types/:id` | Reads a Type with its Issues, edits some of its fields, or deletes it with its Issues (`409` while any Issue has Items) |
 | `POST /api/types/:id/issues` | Adds an Issue: `year` when dated, `yearFrom` and `yearTo` when undated |
-| `GET` / `PATCH` / `DELETE /api/issues/:id` | Reads an Issue with its Type, edits it, or deletes it |
+| `GET` / `PATCH` / `DELETE /api/issues/:id` | Reads an Issue with its Type, edits it, or deletes it (`409` while it has Items) |
+
+## Collection API
+
+Each physical coin is an **Item** on exactly one Issue, with its **Grade** (`G`, `VG`, `F`, `VF`, `EF`, `AU`, `UNC`), **Finish** (`business_strike`, `proof` or `specimen`), an optional **Slab grade**, an **Acquisition** whose parts are all optional, notes, and an optional **Location** with a **Position**. The UI lists Items at `/items`; add one from an Issue on its Type's page.
+
+| Request | What it does |
+| --- | --- |
+| `POST /api/issues/:id/items` | Records an Item: `grade` required; `finish` (default `business_strike`), `slabGrade` (`company`, `grade`, `number`), `acquisition` (`date`, `source`, `price`, `currency`), `locationId`, `position`, `notes` |
+| `GET /api/items?typeId=…&issuer=…&year=…&grade=…&locationId=…` | Items, filtered by any of these. `year` also matches undated Issues struck in that year |
+| `GET` / `PATCH` / `DELETE /api/items/:id` | Reads an Item, edits it (`issueId` moves it to another Issue; a `slabGrade` or `acquisition` sent replaces the whole of it), or deletes it |
+| `GET /api/locations` | Locations, each with how many Items it holds |
+| `GET` / `PATCH` / `DELETE /api/locations/:id` | Reads a Location with its Items, renames it, or deletes it (`409` while it holds Items: move them first) |
 
 ## Tests
 

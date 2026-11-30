@@ -90,6 +90,14 @@ button:disabled { opacity: 0.6; cursor: default; }
 .choice { border: 0; padding: 0; margin: 0; gap: 1.25rem; }
 .choice input { flex: none; }
 
+select {
+  font: inherit; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem;
+  background: var(--bg); color: inherit; min-height: 2.75rem;
+}
+fieldset.plain { border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem; margin: 0; }
+fieldset.plain legend { font-size: 0.875rem; color: var(--muted); padding: 0 0.25rem; }
+a.badge { text-decoration: none; color: var(--accent); }
+
 textarea {
   font: inherit; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem;
   background: transparent; color: inherit; resize: vertical;

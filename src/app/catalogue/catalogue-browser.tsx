@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { send } from "@/lib/send";
-import { issuerHref, originLabel, yearRange, type CatalogueType } from "./labels";
+import { countLabel, issuerHref, originLabel, yearRange, type CatalogueType } from "./labels";
 
 type Issuer = { name: string; typeCount: number };
 
@@ -98,7 +98,12 @@ function IssuerTypes({ issuer }: { issuer: string }) {
                   <span className="hint">{yearRange(type.yearFrom, type.yearTo)}</span>
                 </span>
                 <span className="hint small">
-                  {[type.denomination, `${type.issueCount} ${type.issueCount === 1 ? "Issue" : "Issues"}`, originLabel(type.origin)]
+                  {[
+                    type.denomination,
+                    countLabel(type.issueCount, "Issue", "Issues"),
+                    countLabel(type.itemCount, "Item", "Items"),
+                    originLabel(type.origin),
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>

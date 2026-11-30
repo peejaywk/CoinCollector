@@ -14,11 +14,15 @@ export function yearRange(from: number | null, to: number | null) {
 }
 
 /** "1967 H", or "Undated (1953–1970)" for an undated Issue. */
-export function issueLabel(issue: Issue) {
+export function issueLabel(issue: Pick<Issue, "dated" | "year" | "yearFrom" | "yearTo" | "mintMark">) {
   const date = issue.dated ? String(issue.year) : `Undated (${yearRange(issue.yearFrom, issue.yearTo)})`;
   return issue.mintMark ? `${date} ${issue.mintMark}` : date;
 }
 
 export function issuerHref(issuer: string) {
   return `/catalogue?issuer=${encodeURIComponent(issuer)}`;
+}
+
+export function countLabel(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`;
 }
