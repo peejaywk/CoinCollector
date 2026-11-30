@@ -1,6 +1,6 @@
 // The catalogue: Types, their Issues and where they came from (their Origin).
-// For now everything is entered by hand. Numista import, refresh and Linking come later and
-// fill the Numista columns (N#, Numista issue id, image credits, last-refreshed time).
+// Types and Issues are entered by hand here, or imported from Numista (./numista-import.ts).
+// What came from Numista is read-only, but the collector can add their own Issues to any Type.
 import { asc, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
@@ -43,6 +43,8 @@ export type Issue = {
   id: string;
   typeId: string;
   origin: Origin;
+  /** Numista's id for an Issue imported from Numista. */
+  numistaIssueId: number | null;
   dated: boolean;
   year: number | null;
   yearFrom: number | null;
@@ -65,6 +67,9 @@ export class IssueNotFound extends Error {
     super("Issue not found");
   }
 }
+
+/** A Type or Issue that came from Numista: its fields stay as Numista has them. */
+export class ImportedReadOnly extends Error {}
 
 /** A Type or Issue whose fields don't make sense together, e.g. a year range that ends before it starts. */
 export class InvalidCatalogueEntry extends Error {}
@@ -137,6 +142,9 @@ export async function editType(id: string, edit: TypeEdit): Promise<CatalogueTyp
   return getDb().transaction(async (tx) => {
     const [current] = await tx.select().from(types).where(eq(types.id, id)).for("update");
     if (!current) throw new TypeNotFound();
+    if (current.origin === "numista") {
+      throw new ImportedReadOnly("This Type was imported from Numista, so its details can't be edited");
+    }
     checkTypeYears(
       edit.yearFrom === undefined ? current.yearFrom : edit.yearFrom,
       edit.yearTo === undefined ? current.yearTo : edit.yearTo,
@@ -189,6 +197,9 @@ export async function editIssue(id: string, edit: IssueInput): Promise<Issue> {
   return getDb().transaction(async (tx) => {
     const [current] = await tx.select().from(issues).where(eq(issues.id, id)).for("update");
     if (!current) throw new IssueNotFound();
+    if (current.origin === "numista") {
+      throw new ImportedReadOnly("This Issue was imported from Numista, so it can't be edited");
+    }
     const redated = edit.year !== undefined || edit.yearFrom !== undefined || edit.yearTo !== undefined;
     const dating = redated
       ? checkIssueDating(edit.year ?? null, edit.yearFrom ?? null, edit.yearTo ?? null)
@@ -211,9 +222,13 @@ export async function editIssue(id: string, edit: IssueInput): Promise<Issue> {
 export async function deleteIssue(id: string): Promise<void> {
   if (!isUuid(id)) throw new IssueNotFound();
   await getDb().transaction(async (tx) => {
+    const [current] = await tx.select({ origin: issues.origin }).from(issues).where(eq(issues.id, id)).for("update");
+    if (!current) throw new IssueNotFound();
+    if (current.origin === "numista") {
+      throw new ImportedReadOnly("This Issue was imported from Numista, so it can't be deleted on its own");
+    }
     // Items (#8): refuse here, before deleting, while this Issue still has Items.
-    const deleted = await tx.delete(issues).where(eq(issues.id, id)).returning({ id: issues.id });
-    if (deleted.length === 0) throw new IssueNotFound();
+    await tx.delete(issues).where(eq(issues.id, id));
   });
 }
 
@@ -297,6 +312,7 @@ function toIssue(row: typeof issues.$inferSelect): Issue {
     id: row.id,
     typeId: row.typeId,
     origin: row.origin,
+    numistaIssueId: row.numistaIssueId,
     dated: row.year !== null,
     year: row.year,
     yearFrom: row.yearFrom,

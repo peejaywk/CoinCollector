@@ -26,6 +26,11 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
   { pattern: "/api/types/:id", load: () => import("@/app/api/types/[id]/route") },
   { pattern: "/api/types/:id/issues", load: () => import("@/app/api/types/[id]/issues/route") },
   { pattern: "/api/issues/:id", load: () => import("@/app/api/issues/[id]/route") },
+  { pattern: "/api/numista/types", load: () => import("@/app/api/numista/types/route") },
+  {
+    pattern: "/api/numista/types/:numistaId/import",
+    load: () => import("@/app/api/numista/types/[numistaId]/import/route"),
+  },
 ];
 
 // --- Cloudflare Access ------------------------------------------------------------------------

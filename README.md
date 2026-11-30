@@ -146,6 +146,7 @@ verify:
 
 - **Image**: the base runs `ghcr.io/peejaywk/coincollector` at the tag in `kustomization.yaml`. In the published artifact, it's also pinned to the release's digest.
 - **Cloudflare Access**: the base expects a Secret named `coincollector-access`, with the keys `team-domain`, `audience` and `collector-email` (see [Access](#access)). `home-cluster` provides it. The Cloudflare Tunnel must route to the Service's `http` port (3000), never its `internal` port (3001).
+- **Numista** (optional): the base reads the Numista API key from a Secret named `coincollector-numista`, key `api-key` (see [Numista](#numista)). `home-cluster` provides it. Without it the app still starts; only Numista search and import are off.
 - **Database**: the base expects the Secret CloudNativePG generates for a cluster named `coincollector-db`: `coincollector-db-app`, with the connection string under `uri`. `home-cluster` provides the cluster.
 - **Migrations** ([ADR 0003](docs/adr/0003-one-nextjs-app-not-microservices.md)): the `coincollector-migrate` Job runs `node src/db/migrate.ts`. The app's pods start with an init container, `node src/db/migrate.ts --wait`, that waits until every migration in their image has been applied, so they never serve against an old schema. The Job carries Flux's `force` annotation, so Flux recreates it (and reruns the migrations) when a release changes the image.
 - **[`deploy/kind`](deploy/kind/)**: the base plus a disposable Postgres in an emptyDir, made-up Access settings and the PR's `coincollector:ci` image. CI's smoke test uses it; it's never deployed anywhere real, so its credentials are throwaway test values.
@@ -187,7 +188,7 @@ Health (and, later, metrics) is served on a separate **internal port**, `3001` (
 
 ## Catalogue API
 
-The catalogue holds **Types** and their **Issues** (see [`GLOSSARY.md`](GLOSSARY.md)). For now they're entered by hand, so their **Origin** is `hand_entered`; Numista import fills the N#, Numista issue ids, image credits and last-refreshed time later. The UI at `/catalogue` browses by issuer, then Type, then Issue.
+The catalogue holds **Types** and their **Issues** (see [`GLOSSARY.md`](GLOSSARY.md)). They're entered by hand (**Origin** `hand_entered`) or imported from Numista (**Origin** `numista`, see [Numista](#numista)). The UI at `/catalogue` browses by issuer, then Type, then Issue.
 
 | Request | What it does |
 | --- | --- |
@@ -197,9 +198,29 @@ The catalogue holds **Types** and their **Issues** (see [`GLOSSARY.md`](GLOSSARY
 | `GET` / `PATCH` / `DELETE /api/types/:id` | Reads a Type with its Issues, edits some of its fields, or deletes it with its Issues |
 | `POST /api/types/:id/issues` | Adds an Issue: `year` when dated, `yearFrom` and `yearTo` when undated |
 | `GET` / `PATCH` / `DELETE /api/issues/:id` | Reads an Issue with its Type, edits it, or deletes it |
+| `GET /api/numista/types?q=…` or `?catalogue=KM&number=…` | Searches Numista by text or by catalogue reference (`&page=2` for more). Each result has `typeId` when that N# is already in the catalogue |
+| `POST /api/numista/types/:numistaId/import` | Imports a Numista Type with all its Issues. `409` with the existing `typeId` if that N# is already in the catalogue |
+
+Imported Types and their imported Issues are read-only (`409` on edit, and on deleting a single imported Issue). The collector can still add, edit and delete their own Issues on an imported Type, and delete the whole Type.
+
+## Numista
+
+Types can be searched for on [Numista](https://en.numista.com/) and imported one at a time, at the collector's request, with all their Issues. Numista's API licence allows storing its data only in a private, non-commercial personal project, which is why the app stays private ([ADR 0001](docs/adr/0001-private-app-stores-numista-data.md)). Every imported Type shows its N# and a "Source: Numista" credit. Numista's photos are shown straight from Numista and linked to it, never downloaded or stored, each with its owner's copyright and licence notice.
+
+The API key comes from the environment, never the repo:
+
+| Variable | Value |
+| --- | --- |
+| `NUMISTA_API_KEY` | Your Numista API key, from [Numista's API page](https://en.numista.com/api/) |
+
+It's optional. Without it, everything else works, and searching or importing says the key is missing. For local development, put it in `.env.local` (git-ignored; Next.js loads it in `next dev`). In the cluster it comes from the `coincollector-numista` Secret.
+
+The app talks to Numista through the **Numista gateway** ([`src/numista/gateway.ts`](src/numista/gateway.ts)): search Types, get a Type, get a Type's Issues. The real adapter ([`src/numista/api.ts`](src/numista/api.ts)) keeps at most 10 requests in flight at once (Numista's limit), times out slow calls, and turns `429` (too many requests, or the monthly quota used up) and outages into clear messages: the API answers `429` and `502` respectively, and `503` when no key is set. A duplicate import is refused before calling Numista, so it costs no quota.
 
 ## Tests
 
 Tests go through the app's HTTP API ([`tests/support/api.ts`](tests/support/api.ts) sends real `Request`s to the route handlers) and run against a real Postgres. Before the run, a template database is migrated once. Each test then gets its own fresh copy of it, so tests never see each other's data. Assert on API responses and later reads, never on database rows.
 
 Requests go through the Access proxy first. The harness generates a signing key for each run and gives the app its public key in place of Cloudflare's, so tests never call Cloudflare. Every request carries a valid token for the collector unless the test says otherwise: `api.get(path, { token: null })` sends none, and `accessToken({ ... })` signs an expired, wrongly signed, wrong-audience or wrong-identity one. `internal.get(path)` calls the internal port.
+
+Tests never call Numista. API tests swap in an in-memory fake gateway ([`tests/support/fake-numista.ts`](tests/support/fake-numista.ts)) loaded with made-up Types (`setNumista(fake)`). The real adapter is tested at its own seam, with a fake `fetch` that answers with hand-written, made-up responses ([`tests/numista/responses.ts`](tests/numista/responses.ts)). Each of those is first checked against our hand-written description of Numista's published OpenAPI schema ([`tests/numista/openapi-contract.ts`](tests/numista/openapi-contract.ts)), which allows only properties and types the schema defines. Never commit real Numista responses.

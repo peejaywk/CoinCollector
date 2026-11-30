@@ -26,6 +26,9 @@ function Issuers() {
     <>
       <div className="row">
         <h1 className="grow">Catalogue</h1>
+        <Link href="/catalogue/numista" className="button">
+          Import from Numista
+        </Link>
         <Link href="/catalogue/types/new" className="button">
           New Type
         </Link>
@@ -39,7 +42,7 @@ function Issuers() {
       {issuers === null ? (
         !error && <p className="hint">Loading…</p>
       ) : issuers.length === 0 ? (
-        <p className="hint">No Types yet. Add one with “New Type”.</p>
+        <p className="hint">No Types yet. Import one from Numista, or add one with “New Type”.</p>
       ) : (
         <ul className="list">
           {issuers.map((issuer) => (
