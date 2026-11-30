@@ -19,7 +19,7 @@ describe("Locations", () => {
     expect(created).toEqual({ id: expect.any(String), name: "Album 2" });
 
     const response = await api.get("/api/locations");
-    expect(response.body.locations).toEqual([created]);
+    expect(response.body.locations).toEqual([{ ...created, itemCount: 0 }]);
   });
 
   it("lists Locations alphabetically, ignoring case", async () => {
@@ -75,7 +75,7 @@ describe("Locations", () => {
       expect(response.status).toBe(200);
       expect(response.body.location).toEqual({ id: album.id, name: "Album 3" });
 
-      expect((await api.get("/api/locations")).body.locations).toEqual([{ id: album.id, name: "Album 3" }]);
+      expect((await api.get("/api/locations")).body.locations).toEqual([{ id: album.id, name: "Album 3", itemCount: 0 }]);
     });
 
     it("lets a Location change only the case of its own name", async () => {
@@ -112,6 +112,23 @@ describe("Locations", () => {
 
       const malformed = await api.patch("/api/locations/not-an-id", { name: "X" });
       expect(malformed.status).toBe(404);
+    });
+  });
+
+  describe("deleting", () => {
+    it("deletes a Location that holds no Items", async () => {
+      const album = await createLocation("Album 2");
+      const tray = await createLocation("Coin tray A");
+
+      expect((await api.delete(`/api/locations/${album.id}`)).status).toBe(204);
+
+      expect((await api.get("/api/locations")).body.locations).toEqual([{ ...tray, itemCount: 0 }]);
+      expect((await api.get(`/api/locations/${album.id}`)).status).toBe(404);
+    });
+
+    it("returns 404 for a Location that doesn't exist", async () => {
+      expect((await api.delete("/api/locations/6f1d3c1e-8a52-4c38-9c36-0d4f7c1b2a90")).status).toBe(404);
+      expect((await api.delete("/api/locations/not-an-id")).status).toBe(404);
     });
   });
 });

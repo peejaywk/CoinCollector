@@ -1,10 +1,10 @@
 // The catalogue: Types, their Issues and where they came from (their Origin).
 // Types and Issues are entered by hand here, or imported from Numista (./numista-import.ts).
 // What came from Numista is read-only, but the collector can add their own Issues to any Type.
-import { asc, count, eq, sql } from "drizzle-orm";
+import { asc, count, eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { issues, types } from "@/db/schema";
+import { issues, items, types } from "@/db/schema";
 import type { IssueInput, TypeEdit, TypeInput } from "./validation";
 
 export type Origin = "numista" | "hand_entered";
@@ -37,6 +37,8 @@ export type CatalogueType = {
   images: { obverse: TypeImage | null; reverse: TypeImage | null };
   lastRefreshedAt: Date | null;
   issueCount: number;
+  /** How many Items the collector has of this Type, across all its Issues. */
+  itemCount: number;
 };
 
 export type Issue = {
@@ -52,6 +54,8 @@ export type Issue = {
   mintMark: string | null;
   mintage: number | null;
   comment: string | null;
+  /** How many Items the collector has of this Issue. */
+  itemCount: number;
 };
 
 export type Issuer = { name: string; typeCount: number };
@@ -71,6 +75,14 @@ export class IssueNotFound extends Error {
 /** A Type or Issue that came from Numista: its fields stay as Numista has them. */
 export class ImportedReadOnly extends Error {}
 
+/** A Type or Issue that still has Items, which would be orphaned by deleting it. */
+export class HasItems extends Error {
+  constructor(what: "Type" | "Issue", itemTotal: number) {
+    const items = itemTotal === 1 ? "1 Item" : `${itemTotal} Items`;
+    super(`This ${what} has ${items}. Move ${itemTotal === 1 ? "it" : "them"} to another Issue or delete ${itemTotal === 1 ? "it" : "them"} first`);
+  }
+}
+
 /** A Type or Issue whose fields don't make sense together, e.g. a year range that ends before it starts. */
 export class InvalidCatalogueEntry extends Error {}
 
@@ -78,6 +90,9 @@ export class InvalidCatalogueEntry extends Error {}
 
 // Written out in full: Drizzle leaves column names unqualified inside a subquery like this one.
 const issueCount = sql<number>`(SELECT count(*) FROM issues WHERE issues.type_id = types.id)::int`;
+const typeItemCount = sql<number>`(SELECT count(*) FROM items JOIN issues ON issues.id = items.issue_id
+  WHERE issues.type_id = types.id)::int`;
+const issueItemCount = sql<number>`(SELECT count(*) FROM items WHERE items.issue_id = issues.id)::int`;
 
 export async function listIssuers(): Promise<Issuer[]> {
   return getDb()
@@ -90,20 +105,23 @@ export async function listIssuers(): Promise<Issuer[]> {
 /** Every Type, or only one issuer's, by title and then by first year. */
 export async function listTypes(filter: { issuer?: string } = {}): Promise<CatalogueType[]> {
   const rows = await getDb()
-    .select({ type: types, issueCount })
+    .select({ type: types, issueCount, itemCount: typeItemCount })
     .from(types)
     .where(filter.issuer === undefined ? undefined : eq(types.issuer, filter.issuer))
     .orderBy(asc(sql`lower(${types.title})`), sql`${types.yearFrom} ASC NULLS LAST`, asc(types.createdAt));
-  return rows.map((row) => toType(row.type, row.issueCount));
+  return rows.map((row) => toType(row.type, row.issueCount, row.itemCount));
 }
 
 export async function getType(id: string): Promise<{ type: CatalogueType; issues: Issue[] }> {
   if (!isUuid(id)) throw new TypeNotFound();
   const db = getDb();
-  const [row] = await db.select({ type: types, issueCount }).from(types).where(eq(types.id, id));
+  const [row] = await db
+    .select({ type: types, issueCount, itemCount: typeItemCount })
+    .from(types)
+    .where(eq(types.id, id));
   if (!row) throw new TypeNotFound();
   const issueRows = await db
-    .select()
+    .select({ issue: issues, itemCount: issueItemCount })
     .from(issues)
     .where(eq(issues.typeId, id))
     .orderBy(
@@ -112,18 +130,24 @@ export async function getType(id: string): Promise<{ type: CatalogueType; issues
       sql`${issues.mintMark} ASC NULLS FIRST`,
       asc(issues.createdAt),
     );
-  return { type: toType(row.type, row.issueCount), issues: issueRows.map(toIssue) };
+  return {
+    type: toType(row.type, row.issueCount, row.itemCount),
+    issues: issueRows.map((issueRow) => toIssue(issueRow.issue, issueRow.itemCount)),
+  };
 }
 
 export async function getIssue(id: string): Promise<{ issue: Issue; type: CatalogueType }> {
   if (!isUuid(id)) throw new IssueNotFound();
   const [row] = await getDb()
-    .select({ issue: issues, type: types, issueCount })
+    .select({ issue: issues, type: types, issueCount, typeItemCount, issueItemCount })
     .from(issues)
     .innerJoin(types, eq(types.id, issues.typeId))
     .where(eq(issues.id, id));
   if (!row) throw new IssueNotFound();
-  return { issue: toIssue(row.issue), type: toType(row.type, row.issueCount) };
+  return {
+    issue: toIssue(row.issue, row.issueItemCount),
+    type: toType(row.type, row.issueCount, row.typeItemCount),
+  };
 }
 
 // Types
@@ -134,7 +158,7 @@ export async function createType(input: TypeInput): Promise<CatalogueType> {
     .insert(types)
     .values({ ...input, origin: "hand_entered" })
     .returning();
-  return toType(created, 0);
+  return toType(created, 0, 0);
 }
 
 export async function editType(id: string, edit: TypeEdit): Promise<CatalogueType> {
@@ -155,18 +179,22 @@ export async function editType(id: string, edit: TypeEdit): Promise<CatalogueTyp
       .where(eq(types.id, id))
       .returning();
     const [{ issues: issueTotal }] = await tx.select({ issues: count() }).from(issues).where(eq(issues.typeId, id));
-    return toType(updated, issueTotal);
+    return toType(updated, issueTotal, await countItems(tx, eq(issues.typeId, id)));
   });
 }
 
-/** Deletes a Type and all its Issues. */
+/** Deletes a Type and all its Issues, unless any of them has Items. */
 export async function deleteType(id: string): Promise<void> {
   if (!isUuid(id)) throw new TypeNotFound();
-  await getDb().transaction(async (tx) => {
-    // Items (#8): refuse here, before deleting, while any of this Type's Issues still has Items.
-    const deleted = await tx.delete(types).where(eq(types.id, id)).returning({ id: types.id });
-    if (deleted.length === 0) throw new TypeNotFound();
-  });
+  await refuseIfItemsAppear("Type", () =>
+    getDb().transaction(async (tx) => {
+      const [type] = await tx.select({ id: types.id }).from(types).where(eq(types.id, id)).for("update");
+      if (!type) throw new TypeNotFound();
+      const itemTotal = await countItems(tx, eq(issues.typeId, id));
+      if (itemTotal > 0) throw new HasItems("Type", itemTotal);
+      await tx.delete(types).where(eq(types.id, id));
+    }),
+  );
 }
 
 // Issues
@@ -188,7 +216,7 @@ export async function addIssue(typeId: string, input: IssueInput): Promise<Issue
         comment: input.comment ?? null,
       })
       .returning();
-    return toIssue(created);
+    return toIssue(created, 0);
   });
 }
 
@@ -215,21 +243,55 @@ export async function editIssue(id: string, edit: IssueInput): Promise<Issue> {
       })
       .where(eq(issues.id, id))
       .returning();
-    return toIssue(updated);
+    return toIssue(updated, await countItems(tx, eq(issues.id, id)));
   });
 }
 
+/** Deletes an Issue, unless it has Items. */
 export async function deleteIssue(id: string): Promise<void> {
   if (!isUuid(id)) throw new IssueNotFound();
-  await getDb().transaction(async (tx) => {
-    const [current] = await tx.select({ origin: issues.origin }).from(issues).where(eq(issues.id, id)).for("update");
-    if (!current) throw new IssueNotFound();
-    if (current.origin === "numista") {
-      throw new ImportedReadOnly("This Issue was imported from Numista, so it can't be deleted on its own");
+  await refuseIfItemsAppear("Issue", () =>
+    getDb().transaction(async (tx) => {
+      const [issue] = await tx.select({ origin: issues.origin }).from(issues).where(eq(issues.id, id)).for("update");
+      if (!issue) throw new IssueNotFound();
+      if (issue.origin === "numista") {
+        throw new ImportedReadOnly("This Issue was imported from Numista, so it can't be deleted on its own");
+      }
+      const itemTotal = await countItems(tx, eq(issues.id, id));
+      if (itemTotal > 0) throw new HasItems("Issue", itemTotal);
+      await tx.delete(issues).where(eq(issues.id, id));
+    }),
+  );
+}
+
+// Items
+
+type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+/** Counts the Items on the Issues that match `where`. */
+async function countItems(tx: Transaction, where: SQL): Promise<number> {
+  const [{ total }] = await tx
+    .select({ total: count() })
+    .from(items)
+    .innerJoin(issues, eq(issues.id, items.issueId))
+    .where(where);
+  return total;
+}
+
+/**
+ * Runs a delete, and if an Item was added to the Issue in the meantime (the database's foreign
+ * key refuses the delete), reports it the same way as the check before it.
+ */
+async function refuseIfItemsAppear(what: "Type" | "Issue", run: () => Promise<void>) {
+  try {
+    await run();
+  } catch (error) {
+    const cause = error instanceof Error && "cause" in error ? error.cause : error;
+    if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "23503") {
+      throw new HasItems(what, 1);
     }
-    // Items (#8): refuse here, before deleting, while this Issue still has Items.
-    await tx.delete(issues).where(eq(issues.id, id));
-  });
+    throw error;
+  }
 }
 
 // Rules
@@ -257,7 +319,7 @@ function checkIssueDating(year: number | null, yearFrom: number | null, yearTo: 
 
 // Shapes
 
-function toType(row: typeof types.$inferSelect, issueCount: number): CatalogueType {
+function toType(row: typeof types.$inferSelect, issueCount: number, itemCount: number): CatalogueType {
   return {
     id: row.id,
     origin: row.origin,
@@ -293,6 +355,7 @@ function toType(row: typeof types.$inferSelect, issueCount: number): CatalogueTy
     },
     lastRefreshedAt: row.lastRefreshedAt,
     issueCount,
+    itemCount,
   };
 }
 
@@ -307,7 +370,7 @@ function toImage(
   return url === null ? null : { url, thumbnailUrl, copyright, copyrightUrl, licenceName, licenceUrl };
 }
 
-function toIssue(row: typeof issues.$inferSelect): Issue {
+function toIssue(row: typeof issues.$inferSelect, itemCount: number): Issue {
   return {
     id: row.id,
     typeId: row.typeId,
@@ -320,6 +383,7 @@ function toIssue(row: typeof issues.$inferSelect): Issue {
     mintMark: row.mintMark,
     mintage: row.mintage,
     comment: row.comment,
+    itemCount,
   };
 }
 

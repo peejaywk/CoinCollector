@@ -159,6 +159,7 @@ describe("importing a Type", () => {
       images: { obverse: florin.obverse, reverse: florin.reverse },
       lastRefreshedAt: expect.any(String),
       issueCount: 3,
+      itemCount: 0,
     });
     expect(issues).toEqual([
       expect.objectContaining({ origin: "numista", dated: true, year: 1950, mintage: 1_200_000, mintMark: null }),
@@ -238,6 +239,21 @@ describe("imported Types are read-only", () => {
     expect((await api.patch(`/api/issues/${added.body.issue.id}`, { comment: "Off-centre" })).status).toBe(200);
     expect((await api.get(`/api/types/${type.id}`)).body.type.issueCount).toBe(4);
     expect((await api.delete(`/api/issues/${added.body.issue.id}`)).status).toBe(204);
+  });
+
+  it("takes Items on its imported Issues, counts them, and isn't deleted while it has any", async () => {
+    const { type, issues } = await importType(900001);
+
+    const item = await api.post(`/api/issues/${issues[1].id}/items`, { grade: "VF" });
+    expect(item.status).toBe(201);
+
+    const read = (await api.get(`/api/types/${type.id}`)).body;
+    expect(read.type.itemCount).toBe(1);
+    expect(read.issues.map((i: { itemCount: number }) => i.itemCount)).toEqual([0, 1, 0]);
+
+    expect((await api.delete(`/api/types/${type.id}`)).status).toBe(409);
+    expect((await api.delete(`/api/items/${item.body.item.id}`)).status).toBe(204);
+    expect((await api.delete(`/api/types/${type.id}`)).status).toBe(204);
   });
 
   it("can be deleted as a whole, and imported again", async () => {
