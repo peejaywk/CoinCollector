@@ -5,7 +5,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { send } from "@/lib/send";
 import { IssueForm } from "../../issue-form";
-import { issueLabel, issuerHref, originLabel, yearRange, type CatalogueType, type Issue } from "../../labels";
+import {
+  countLabel,
+  issueLabel,
+  issuerHref,
+  originLabel,
+  yearRange,
+  type CatalogueType,
+  type Issue,
+} from "../../labels";
 import { TypeForm } from "../../type-form";
 
 /** Browsing step three: one Type, its details and its Issues. */
@@ -91,6 +99,13 @@ export function TypeView({ id }: { id: string }) {
       <h1>{type.title}</h1>
       <p className="row">
         <span className="badge">Origin: {originLabel(type.origin)}</span>
+        {type.itemCount > 0 ? (
+          <Link href={`/items?typeId=${type.id}`} className="badge">
+            {countLabel(type.itemCount, "Item", "Items")}
+          </Link>
+        ) : (
+          <span className="badge">No Items</span>
+        )}
         {type.numistaId !== null && (
           <span className="hint">
             N# {type.numistaId} · Source: <a href={`https://en.numista.com/${type.numistaId}`}>Numista</a>
@@ -163,6 +178,7 @@ export function TypeView({ id }: { id: string }) {
                   <strong>{issueLabel(issue)}</strong>
                   <span className="hint small block">
                     {[
+                      countLabel(issue.itemCount, "Item", "Items"),
                       issue.mintage === null ? null : `Mintage ${issue.mintage.toLocaleString("en-GB")}`,
                       issue.comment,
                       originLabel(issue.origin),
@@ -171,6 +187,9 @@ export function TypeView({ id }: { id: string }) {
                       .join(" · ")}
                   </span>
                 </span>
+                <Link href={`/items/new?issue=${issue.id}`} className="button">
+                  Add Item
+                </Link>
                 <button
                   type="button"
                   className="secondary"

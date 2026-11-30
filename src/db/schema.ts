@@ -2,9 +2,11 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   check,
+  date,
   doublePrecision,
   index,
   integer,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -12,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { FINISHES, GRADES } from "../collection/grades";
 
 export const locations = pgTable(
   "locations",
@@ -105,5 +108,51 @@ export const issues = pgTable(
           AND ${table.yearFrom} <= ${table.yearTo})`,
     ),
     check("issues_mintage_not_negative", sql`${table.mintage} IS NULL OR ${table.mintage} >= 0`),
+  ],
+);
+
+/** The seven-step Grade scale, lowest first. The enum's order is what "at or above" compares. */
+export const grade = pgEnum("grade", GRADES);
+
+/** How an Item was struck. Separate from its Grade. */
+export const finish = pgEnum("finish", FINISHES);
+
+export const items = pgTable(
+  "items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Every Item belongs to exactly one Issue. An Issue (or Type) with Items can't be deleted. */
+    issueId: uuid("issue_id")
+      .notNull()
+      .references(() => issues.id, { onDelete: "restrict" }),
+    grade: grade("grade").notNull(),
+    finish: finish("finish").notNull(),
+    // An optional Slab grade: all three columns are empty, or it has at least a company and a grade.
+    slabCompany: text("slab_company"),
+    slabGrade: text("slab_grade"),
+    slabNumber: text("slab_number"),
+    /** A Location that holds Items can't be deleted: they have to be moved first. */
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "restrict" }),
+    position: text("position"),
+    // The Acquisition. Every part is optional, and a price keeps its own currency.
+    acquiredOn: date("acquired_on"),
+    acquisitionSource: text("acquisition_source"),
+    price: numeric("price", { precision: 12, scale: 2 }),
+    currency: text("currency"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("items_issue_id").on(table.issueId),
+    index("items_location_id").on(table.locationId),
+    check(
+      "items_slab_grade_complete",
+      sql`(${table.slabCompany} IS NULL AND ${table.slabGrade} IS NULL AND ${table.slabNumber} IS NULL)
+        OR (${table.slabCompany} IS NOT NULL AND ${table.slabGrade} IS NOT NULL)`,
+    ),
+    check("items_position_needs_location", sql`${table.position} IS NULL OR ${table.locationId} IS NOT NULL`),
+    check("items_price_not_negative", sql`${table.price} IS NULL OR ${table.price} >= 0`),
+    check("items_currency_code", sql`${table.currency} IS NULL OR ${table.currency} ~ '^[A-Z]{3}$'`),
   ],
 );

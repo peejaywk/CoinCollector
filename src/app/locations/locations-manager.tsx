@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { send } from "@/lib/send";
 
-type Location = { id: string; name: string };
+type Location = { id: string; name: string; itemCount: number };
 
 export function LocationsManager() {
   const [locations, setLocations] = useState<Location[] | null>(null);
@@ -44,6 +45,17 @@ export function LocationsManager() {
     try {
       await send(`/api/locations/${id}`, "PATCH", { name: editName });
       setEditingId(null);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function remove(location: Location) {
+    if (!window.confirm(`Delete the Location “${location.name}”?`)) return;
+    setError(null);
+    try {
+      await send(`/api/locations/${location.id}`, "DELETE");
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -102,7 +114,12 @@ export function LocationsManager() {
               </li>
             ) : (
               <li key={location.id} className="row">
-                <span className="grow">{location.name}</span>
+                <Link href={`/locations/${location.id}`} className="grow link-row">
+                  {location.name}
+                  <span className="hint small block">
+                    {location.itemCount} {location.itemCount === 1 ? "Item" : "Items"}
+                  </span>
+                </Link>
                 <button
                   type="button"
                   className="secondary"
@@ -113,6 +130,9 @@ export function LocationsManager() {
                   }}
                 >
                   Rename
+                </button>
+                <button type="button" className="secondary" onClick={() => remove(location)}>
+                  Delete
                 </button>
               </li>
             ),
