@@ -81,8 +81,8 @@ devpod delete coincollector
 - **Lint, typecheck and test**: inside that image, with a Postgres service
 - **Secret scan**: gitleaks over the full git history, plus a self-check that it catches a planted fake secret
 - **Build and scan production image**: builds the root [`Dockerfile`](Dockerfile) and fails on high or critical vulnerabilities that have a fix available
-- **Validate manifests**: renders [`deploy/`](deploy/) and validates it against the Kubernetes schemas with kubeconform in strict mode (unknown fields fail), plus a self-check that it rejects a broken manifest
-- **Deploy to kind**: deploys [`deploy/kind`](deploy/kind/) to a throwaway kind cluster with the PR's image, and fails unless the migration Job completes, the app rolls out, `/api/health/ready` on the internal port reports `ok`, and the app's port answers `403` to requests without an Access token
+- **Validate manifests**: renders [`deploy/`](deploy/) and validates it against the Kubernetes schemas with kubeconform in strict mode (unknown fields fail), plus a self-check that it rejects a broken manifest. CRDs (the ServiceMonitor) are checked against schemas from [datreeio/CRDs-catalog](https://github.com/datreeio/CRDs-catalog), pinned to a commit in [`scripts/kubeconform-check`](scripts/kubeconform-check)
+- **Deploy to kind**: deploys [`deploy/kind`](deploy/kind/) to a throwaway kind cluster with the PR's image, and fails unless the migration Job completes, the app rolls out, `/api/health/ready` on the internal port reports `ok`, the app's port answers `403` to requests without an Access token, `/metrics` on the internal port serves the app's metrics, and the app logs requests as JSON with request ids. It installs the ServiceMonitor CRD of the prometheus-operator version `home-cluster` runs, so the ServiceMonitor is checked against it
 
 [`pr-title.yml`](.github/workflows/pr-title.yml) checks that the PR title is a [Conventional Commit](https://www.conventionalcommits.org/) (`feat: …`, `fix(api)!: …`), because PRs are squash-merged with their title as the commit message and release-please reads those commits. [`release-dry-run.yml`](.github/workflows/release-dry-run.yml) runs the whole release pipeline for PRs that change it, against throwaway `-dryrun` repositories on GHCR.
 
@@ -142,13 +142,14 @@ verify:
 
 ## Kubernetes manifests
 
-[`deploy/base`](deploy/base/) is the Kustomize base that `home-cluster` deploys ([ADR 0004](docs/adr/0004-manifests-shipped-as-oci-artifacts.md)): the `coincollector` namespace, a Deployment, a Service on port 3000 and the migration Job. Everything runs as the image's non-root `node` user with a read-only root filesystem, no privilege escalation and all capabilities dropped, and has resource requests and limits. The image tag is pinned in `kustomization.yaml`; release-please bumps it with each release.
+[`deploy/base`](deploy/base/) is the Kustomize base that `home-cluster` deploys ([ADR 0004](docs/adr/0004-manifests-shipped-as-oci-artifacts.md)): the `coincollector` namespace, a Deployment, a Service on port 3000, the migration Job, a ServiceMonitor and the Grafana dashboard (see [Observability](#observability)). Everything runs as the image's non-root `node` user with a read-only root filesystem, no privilege escalation and all capabilities dropped, and has resource requests and limits. The image tag is pinned in `kustomization.yaml`; release-please bumps it with each release.
 
 - **Image**: the base runs `ghcr.io/peejaywk/coincollector` at the tag in `kustomization.yaml`. In the published artifact, it's also pinned to the release's digest.
 - **Cloudflare Access**: the base expects a Secret named `coincollector-access`, with the keys `team-domain`, `audience` and `collector-email` (see [Access](#access)). `home-cluster` provides it. The Cloudflare Tunnel must route to the Service's `http` port (3000), never its `internal` port (3001).
 - **Numista** (optional): the base reads the Numista API key from a Secret named `coincollector-numista`, key `api-key` (see [Numista](#numista)). `home-cluster` provides it. Without it the app still starts; only Numista search and import are off.
 - **Database**: the base expects the Secret CloudNativePG generates for a cluster named `coincollector-db`: `coincollector-db-app`, with the connection string under `uri`. `home-cluster` provides the cluster.
 - **Migrations** ([ADR 0003](docs/adr/0003-one-nextjs-app-not-microservices.md)): the `coincollector-migrate` Job runs `node src/db/migrate.ts`. The app's pods start with an init container, `node src/db/migrate.ts --wait`, that waits until every migration in their image has been applied, so they never serve against an old schema. The Job carries Flux's `force` annotation, so Flux recreates it (and reruns the migrations) when a release changes the image.
+- **Monitoring**: the ServiceMonitor needs the `monitoring.coreos.com/v1` CRD in the cluster (kube-prometheus-stack installs it). Its `release: kube-prometheus-stack` label and the dashboard ConfigMap's `grafana_dashboard: "1"` label match the chart's defaults, so `home-cluster`'s Prometheus and Grafana pick them up without any change there.
 - **[`deploy/kind`](deploy/kind/)**: the base plus a disposable Postgres in an emptyDir, made-up Access settings and the PR's `coincollector:ci` image. CI's smoke test uses it; it's never deployed anywhere real, so its credentials are throwaway test values.
 
 ## Access
@@ -181,10 +182,29 @@ The bypass can't be switched on in a deployed environment:
 
 ## Health endpoints
 
-Health (and, later, metrics) is served on a separate **internal port**, `3001` (`INTERNAL_PORT`), without the Access check. The app's port, `3000`, doesn't serve it at all. The Cloudflare Tunnel routes only to port `3000`, so the internal port is reachable only inside the cluster: by the kubelet's probes and, later, Prometheus. See [ADR 0007](docs/adr/0007-health-and-metrics-on-an-internal-port.md).
+Health and metrics are served on a separate **internal port**, `3001` (`INTERNAL_PORT`), without the Access check. The app's port, `3000`, doesn't serve them at all. The Cloudflare Tunnel routes only to port `3000`, so the internal port is reachable only inside the cluster: by the kubelet's probes and Prometheus. See [ADR 0007](docs/adr/0007-health-and-metrics-on-an-internal-port.md).
 
 - `GET :3001/api/health/live` — liveness: the process is serving requests. It doesn't touch the database.
 - `GET :3001/api/health/ready` — readiness: returns `503` when the database is unreachable.
+- `GET :3001/metrics` — Prometheus metrics (see [Observability](#observability)).
+
+## Observability
+
+**Metrics** ([`src/observability/metrics.ts`](src/observability/metrics.ts)), scraped every 30 seconds through the [ServiceMonitor](deploy/base/servicemonitor.yaml):
+
+| Metric | What it shows |
+| --- | --- |
+| `coincollector_http_request_duration_seconds` (histogram; `method`, `route`, `status`) | Every request on the app's port: rate (`_count`), latency (buckets) and errors (`status`). Ids in paths become `:id`; requests the Access check turns away are all `route="(refused)"` |
+| `coincollector_numista_requests_total` (`operation`, `outcome`) | Calls to Numista: `ok`, `not_found`, `rate_limited` (HTTP 429), `rejected` (key turned down), `bad_response`, `timeout`, `unreachable` |
+| `coincollector_numista_request_duration_seconds` (`operation`) | How long Numista took to answer |
+| `coincollector_numista_quota_used` | Numista requests used this calendar month (UTC). Counted in the database (`numista_usage`), so restarts don't reset it. Every call that may have reached Numista counts, whatever it answered |
+| `coincollector_numista_quota_limit` | The monthly quota: 2,000, or `NUMISTA_MONTHLY_QUOTA` |
+| `coincollector_numista_imports_total` (`outcome`) | Imports: `imported`, `duplicate`, `numista_error`, `unusable`, `error` |
+| `process_*`, `nodejs_*` | Node.js's own: memory, CPU, event loop lag |
+
+**Dashboard**: [`deploy/base/dashboards/coincollector.json`](deploy/base/dashboards/coincollector.json) shows traffic, errors, latency, the Numista quota and import results. The base ships it as a ConfigMap that Grafana's sidecar loads. Grafana doesn't keep changes made in its UI, so edit the JSON (or export the changed dashboard from Grafana into it) and let a release carry it.
+
+**Logs** are JSON, one object per line on stdout, written with [`src/observability/log.ts`](src/observability/log.ts). Each request on the app's port gets a **request id** (the caller's `x-request-id`, if it's a plausible one, or a new UUID), returned in the `x-request-id` response header and included on every line logged while serving it, plus one `"msg":"request"` line when it finishes, with its method, path, route, status and duration. Fields named like credentials (token, secret, password, API key, cookie, authorization, ...) are logged as `[redacted]`, and passwords in connection strings are masked. Next.js's own startup banner is still plain text.
 
 ## Catalogue API
 
@@ -224,6 +244,7 @@ The API key comes from the environment, never the repo:
 | Variable | Value |
 | --- | --- |
 | `NUMISTA_API_KEY` | Your Numista API key, from [Numista's API page](https://en.numista.com/api/) |
+| `NUMISTA_MONTHLY_QUOTA` | Optional. Your plan's monthly request quota, for the quota metric. Default `2000` |
 
 It's optional. Without it, everything else works, and searching or importing says the key is missing. For local development, put it in `.env.local` (git-ignored; Next.js loads it in `next dev`). In the cluster it comes from the `coincollector-numista` Secret.
 

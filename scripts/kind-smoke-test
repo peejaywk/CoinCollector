@@ -1,6 +1,7 @@
 #!/bin/bash
 # Deploys deploy/kind (the base plus a disposable Postgres) to a throwaway kind cluster, waits
-# for the migration Job to complete and the app to roll out, then checks its readiness endpoint.
+# for the migration Job to complete and the app to roll out, then checks its readiness and
+# metrics endpoints.
 # Needs Docker, and the production image built as `coincollector:ci`. Fails on the first problem.
 #
 # Set KEEP_CLUSTER=1 to leave the cluster running afterwards for a look around.
@@ -11,6 +12,10 @@ CLUSTER="${CLUSTER:-coincollector-smoke}"
 NODE_IMAGE="kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
 NAMESPACE=coincollector
 IMAGE=coincollector:ci
+# The ServiceMonitor CRD of the prometheus-operator version home-cluster's kube-prometheus-stack
+# runs (chart 80.8.2), so the base's ServiceMonitor is checked against the real thing. kind has no
+# Prometheus, so nothing scrapes it here; the smoke test reads /metrics itself.
+SERVICEMONITOR_CRD="https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.87.1/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml"
 
 cd "$(dirname "$0")/.."
 
@@ -37,6 +42,9 @@ trap cleanup EXIT
 
 kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --wait 120s
 kind load docker-image "$IMAGE" --name "$CLUSTER"
+
+kubectl apply --server-side -f "$SERVICEMONITOR_CRD"
+kubectl wait crd/servicemonitors.monitoring.coreos.com --for=condition=Established --timeout=60s
 
 kustomize build deploy/kind > "${TMPDIR:-/tmp}/coincollector-kind.yaml"
 # Postgres goes first, as CloudNativePG's cluster would already be running, so the migration
@@ -76,6 +84,9 @@ if ! echo "$ready" | grep -q '"status":"ok"'; then
   exit 1
 fi
 
+echo "Checking that the ServiceMonitor and the Grafana dashboard were applied"
+kubectl -n "$NAMESPACE" get servicemonitor/coincollector configmap/coincollector-dashboard
+
 echo "Checking that the app's port turns away requests without a Cloudflare Access token"
 for path in / /locations /api/locations /api/health/ready; do
   status="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3000$path")"
@@ -85,4 +96,29 @@ for path in / /locations /api/locations /api/health/ready; do
     exit 1
   fi
 done
-echo "Smoke test passed: migrations applied, the app is ready and it requires Cloudflare Access."
+
+echo "Checking the metrics endpoint on the Service's internal port"
+metrics="$(curl -fsS http://127.0.0.1:3001/metrics)"
+for series in \
+  'coincollector_http_request_duration_seconds_count{method="GET",route="(refused)",status="403"}' \
+  'coincollector_numista_quota_used 0' \
+  'coincollector_numista_quota_limit 2000' \
+  'coincollector_numista_imports_total{outcome="imported"} 0' \
+  'process_resident_memory_bytes'; do
+  if ! grep -qF "$series" <<<"$metrics"; then
+    echo "::error::/metrics has no $series"
+    echo "$metrics" | grep '^coincollector_' || true
+    exit 1
+  fi
+  echo "found $series"
+done
+
+echo "Checking that the app logs each request as JSON with a request id"
+if ! kubectl -n "$NAMESPACE" logs deployment/coincollector -c app --tail=200 \
+    | grep -E '^\{.*"msg":"request".*"requestId":"[0-9a-f-]{36}".*"status":403' >/dev/null; then
+  echo "::error::No JSON request log line with a request id"
+  kubectl -n "$NAMESPACE" logs deployment/coincollector -c app --tail=50 || true
+  exit 1
+fi
+
+echo "Smoke test passed: migrations applied, the app is ready, it requires Cloudflare Access and it serves metrics."

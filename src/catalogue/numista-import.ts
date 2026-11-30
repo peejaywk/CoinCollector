@@ -5,8 +5,17 @@
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { issues, types } from "@/db/schema";
-import type { NumistaImage, NumistaIssue, NumistaSearch, NumistaType, NumistaTypeSummary } from "@/numista/gateway";
+import {
+  NumistaError,
+  type NumistaImage,
+  type NumistaIssue,
+  type NumistaSearch,
+  type NumistaType,
+  type NumistaTypeSummary,
+} from "@/numista/gateway";
 import { getNumista } from "@/numista/numista";
+import { log } from "@/observability/log";
+import { metrics, type ImportOutcome } from "@/observability/metrics";
 import { getType, type CatalogueType, type Issue } from "./catalogue";
 
 export type NumistaSearchResult = NumistaTypeSummary & {
@@ -44,7 +53,29 @@ export async function searchNumista(search: NumistaSearch) {
   };
 }
 
+/** Imports Numista Type `numistaId` with all its Issues, counting the outcome in the metrics. */
 export async function importFromNumista(numistaId: number): Promise<{ type: CatalogueType; issues: Issue[] }> {
+  try {
+    const imported = await importType(numistaId);
+    metrics().numistaImports.inc({ outcome: "imported" });
+    log.info("Imported a Type from Numista", { numistaId, typeId: imported.type.id, issues: imported.issues.length });
+    return imported;
+  } catch (error) {
+    const outcome = importOutcome(error);
+    metrics().numistaImports.inc({ outcome });
+    if (outcome !== "duplicate") log.warn("Couldn't import a Type from Numista", { numistaId, outcome, error });
+    throw error;
+  }
+}
+
+function importOutcome(error: unknown): ImportOutcome {
+  if (error instanceof TypeAlreadyImported) return "duplicate";
+  if (error instanceof NumistaTypeUnusable) return "unusable";
+  if (error instanceof NumistaError) return "numista_error";
+  return "error";
+}
+
+async function importType(numistaId: number): Promise<{ type: CatalogueType; issues: Issue[] }> {
   // Checked first, so a duplicate costs none of the monthly quota.
   await refuseDuplicate(numistaId);
 

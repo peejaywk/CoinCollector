@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
+import { log } from "@/observability/log";
 
 // The Access module (ADR 0005). Cloudflare Access sits in front of the app and adds a signed
 // identity token to every request it lets through. The app trusts only that token, so anything
@@ -82,7 +83,7 @@ export async function verifyAccess(request: Request): Promise<AccessResult> {
     settings = accessSettings();
   } catch (error) {
     // Fail closed: a misconfigured app serves nothing.
-    console.error(JSON.stringify({ level: "error", msg: (error as Error).message }));
+    log.error((error as Error).message);
     return { ok: false, status: 500, reason: "Access isn't configured" };
   }
   if (settings.devBypass) return { ok: true, email: "developer@localhost" };
@@ -103,7 +104,7 @@ export async function verifyAccess(request: Request): Promise<AccessResult> {
       return { ok: false, status: 403, reason: "Invalid Cloudflare Access token" };
     }
     // The signing keys couldn't be fetched: not the caller's fault, but still no entry.
-    console.error(JSON.stringify({ level: "error", msg: "Couldn't verify the Access token", error: String(error) }));
+    log.error("Couldn't verify the Access token", { error });
     return { ok: false, status: 503, reason: "Couldn't verify the Cloudflare Access token" };
   }
 

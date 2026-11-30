@@ -32,5 +32,5 @@ if [ "$images" != "$image_ref" ]; then
   echo "$images" >&2
   exit 1
 fi
-kubeconform -strict -summary -kubernetes-version "${KUBERNETES_VERSION:-1.37.0}" - <<<"$rendered"
+"$repo_root/scripts/kubeconform-check" - <<<"$rendered"
 echo "Packaged deploy/base in $out_dir, pinned to $image_ref"
