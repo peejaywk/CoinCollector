@@ -71,3 +71,21 @@ export const issueInputSchema = z.object({
   comment: optionalText("the comment", 2000).optional(),
 });
 export type IssueInput = z.infer<typeof issueInputSchema>;
+
+/** Linking a hand-entered Type to Numista: the N#, found by search or typed in. */
+export const linkInputSchema = z.object({
+  numistaId: z
+    .int("An N# must be a whole number")
+    .min(1, "An N# must be a positive whole number")
+    .max(2_147_483_647, "That N# is too large"),
+});
+
+/** Resolving an Issue Linking couldn't match: keep it, or merge it into a Numista Issue. */
+export const resolveInputSchema = z.discriminatedUnion(
+  "action",
+  [
+    z.object({ action: z.literal("keep") }),
+    z.object({ action: z.literal("merge"), into: z.string("Say which Issue to merge into") }),
+  ],
+  { error: 'The action must be "keep" or "merge"' },
+);

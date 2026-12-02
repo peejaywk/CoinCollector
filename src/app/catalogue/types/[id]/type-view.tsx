@@ -16,6 +16,7 @@ import {
 } from "../../labels";
 import { NumistaSide } from "../../numista-photo";
 import { TypeForm } from "../../type-form";
+import { LinkToNumista, type Linked } from "./link-to-numista";
 
 /** Browsing step three: one Type, its details and its Issues. */
 export function TypeView({ id }: { id: string }) {
@@ -28,6 +29,7 @@ export function TypeView({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
     const response = await fetch(`/api/types/${id}`);
@@ -76,6 +78,24 @@ export function TypeView({ id }: { id: string }) {
     }
   }
 
+  function linked(data: Linked) {
+    setType(data.type);
+    setIssues(data.issues);
+    setError(null);
+    setEditing(false);
+    setRefreshNote(linkedLabel(data.changes));
+  }
+
+  async function resolveIssue(issue: Issue, body: { action: "keep" } | { action: "merge"; into: string }) {
+    setError(null);
+    try {
+      await send(`/api/issues/${issue.id}/resolve`, "POST", body);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   async function deleteIssue(issue: Issue) {
     if (!window.confirm(`Delete the ${issueLabel(issue)} Issue? This can’t be undone.`)) return;
     setError(null);
@@ -100,6 +120,8 @@ export function TypeView({ id }: { id: string }) {
   if (!type) return error ? <p className="error">{error}</p> : <p className="hint">Loading…</p>;
 
   const imported = type.origin === "numista";
+  const numistaIssues = issues.filter((issue) => issue.origin === "numista");
+  const unmatchedCount = issues.filter((issue) => issue.unmatchedOnLinkAt).length;
   const details: Array<[string, string | null]> = [
     ["Issuer", type.issuer],
     ["Denomination", type.denomination],
@@ -209,7 +231,15 @@ export function TypeView({ id }: { id: string }) {
         </>
       )}
 
+      {!imported && !editing && <LinkToNumista typeId={type.id} onLinked={linked} />}
+
       <h2>Issues</h2>
+      {unmatchedCount > 0 && (
+        <p className="hint">
+          Linking couldn’t match {unmatchedCount === 1 ? "one of your Issues" : `${unmatchedCount} of your Issues`} to
+          Numista’s. Merge each into a Numista Issue (its Items move with it), or keep it as your own.
+        </p>
+      )}
       {issues.length === 0 ? (
         <p className="hint">No Issues yet.</p>
       ) : (
@@ -239,10 +269,41 @@ export function TypeView({ id }: { id: string }) {
                       issue.comment,
                       originLabel(issue.origin),
                       issue.removedFromNumistaAt ? "No longer on Numista: kept because it has Items" : null,
+                      issue.unmatchedOnLinkAt ? "Not matched to Numista: to resolve" : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
+                  {issue.unmatchedOnLinkAt && (
+                    <span className="row">
+                      <label className="field">
+                        <span className="visually-hidden">Merge into</span>
+                        <select
+                          value={mergeTargets[issue.id] ?? ""}
+                          onChange={(e) => setMergeTargets({ ...mergeTargets, [issue.id]: e.target.value })}
+                        >
+                          <option value="">Merge into…</option>
+                          {numistaIssues.map((target) => (
+                            <option key={target.id} value={target.id}>
+                              {issueLabel(target)}
+                              {target.comment ? ` (${target.comment})` : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={!mergeTargets[issue.id]}
+                        onClick={() => resolveIssue(issue, { action: "merge", into: mergeTargets[issue.id] })}
+                      >
+                        Merge
+                      </button>
+                      <button type="button" className="secondary" onClick={() => resolveIssue(issue, { action: "keep" })}>
+                        Keep as mine
+                      </button>
+                    </span>
+                  )}
                 </span>
                 <Link href={`/items/new?issue=${issue.id}`} className="button">
                   Add Item
@@ -279,6 +340,16 @@ export function TypeView({ id }: { id: string }) {
       <IssueForm typeId={type.id} submitLabel="Add Issue" onSaved={() => void refresh()} />
     </>
   );
+}
+
+/** "Linked to Numista: 2 Issues matched, 1 added, 1 to resolve." */
+function linkedLabel(changes: Linked["changes"]) {
+  const parts = [
+    `${countLabel(changes.matched, "Issue", "Issues")} matched`,
+    `${changes.added} added from Numista`,
+    changes.unmatched && `${changes.unmatched} to resolve`,
+  ].filter(Boolean);
+  return `Linked to Numista: ${parts.join(", ")}.`;
 }
 
 /** "Refreshed: 1 Issue added, 2 updated." */

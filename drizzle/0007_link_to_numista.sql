@@ -1,0 +1,2 @@
+ALTER TABLE "issues" ADD COLUMN "unmatched_on_link_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "issues" ADD CONSTRAINT "issues_unmatched_only_hand_entered" CHECK ("issues"."unmatched_on_link_at" IS NULL OR "issues"."origin" = 'hand_entered');

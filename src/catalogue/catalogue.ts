@@ -1,7 +1,7 @@
 // The catalogue: Types, their Issues and where they came from (their Origin).
 // Types and Issues are entered by hand here, or imported from Numista (./numista-import.ts).
 // What came from Numista is read-only, but the collector can add their own Issues to any Type.
-import { asc, count, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { issues, items, types } from "@/db/schema";
@@ -59,6 +59,12 @@ export type Issue = {
    * Items; once they're moved, the collector can delete it. Null otherwise.
    */
   removedFromNumistaAt: Date | null;
+  /**
+   * When Linking the Type to Numista couldn't match this hand-added Issue to one of Numista's.
+   * Null once the collector has resolved it (merged it into a Numista Issue, or kept it), and
+   * for every other Issue.
+   */
+  unmatchedOnLinkAt: Date | null;
   /** How many Owned Items the collector has of this Issue. */
   itemCount: number;
 };
@@ -276,6 +282,70 @@ export async function deleteIssue(id: string): Promise<void> {
   );
 }
 
+// Resolving an Issue Linking couldn't match
+
+/**
+ * Keeps a hand-added Issue as it is, under its now-Numista Type: it stops being listed as
+ * unmatched. Keeping one that isn't listed changes nothing.
+ */
+export async function keepIssue(id: string): Promise<Issue> {
+  if (!isUuid(id)) throw new IssueNotFound();
+  return getDb().transaction(async (tx) => {
+    const [current] = await tx.select().from(issues).where(eq(issues.id, id)).for("update");
+    if (!current) throw new IssueNotFound();
+    if (current.origin === "numista") {
+      throw new ImportedReadOnly("This Issue came from Numista, so there's nothing to resolve");
+    }
+    const [updated] =
+      current.unmatchedOnLinkAt === null
+        ? [current]
+        : await tx
+            .update(issues)
+            .set({ unmatchedOnLinkAt: null, updatedAt: new Date() })
+            .where(eq(issues.id, id))
+            .returning();
+    return toIssue(updated, await countOwnedItems(tx, id));
+  });
+}
+
+/**
+ * Merges a hand-added Issue into one of its Type's Numista Issues: every Item it has (Owned or
+ * not) moves to that Issue, and the hand-added Issue is deleted.
+ */
+export async function mergeIssue(id: string, intoId: string): Promise<{ issue: Issue; movedItems: number }> {
+  if (!isUuid(id)) throw new IssueNotFound();
+  if (!isUuid(intoId)) throw new InvalidCatalogueEntry("There's no Issue to merge into with that id");
+  if (id === intoId) throw new InvalidCatalogueEntry("An Issue can't be merged into itself");
+  return getDb().transaction(async (tx) => {
+    // Both locked, in a fixed order so two merges can't deadlock, and so neither changes meanwhile.
+    const locked = await tx
+      .select()
+      .from(issues)
+      .where(inArray(issues.id, [id, intoId]))
+      .orderBy(asc(issues.id))
+      .for("update");
+    const source = locked.find((row) => row.id === id);
+    const target = locked.find((row) => row.id === intoId);
+    if (!source) throw new IssueNotFound();
+    if (source.origin === "numista") {
+      throw new ImportedReadOnly("This Issue came from Numista, so it can't be merged into another");
+    }
+    if (!target || target.typeId !== source.typeId) {
+      throw new InvalidCatalogueEntry("An Issue can only be merged into another Issue of the same Type");
+    }
+    if (target.origin !== "numista") {
+      throw new InvalidCatalogueEntry("An Issue can only be merged into one of Numista's Issues");
+    }
+    const moved = await tx
+      .update(items)
+      .set({ issueId: intoId, updatedAt: new Date() })
+      .where(eq(items.issueId, id))
+      .returning({ id: items.id });
+    await tx.delete(issues).where(eq(issues.id, id));
+    return { issue: toIssue(target, await countOwnedItems(tx, intoId)), movedItems: moved.length };
+  });
+}
+
 // Items
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -287,6 +357,14 @@ async function countItems(tx: Transaction, where: SQL): Promise<number> {
     .from(items)
     .innerJoin(issues, eq(issues.id, items.issueId))
     .where(where);
+  return total;
+}
+
+async function countOwnedItems(tx: Transaction, issueId: string): Promise<number> {
+  const [{ total }] = await tx
+    .select({ total: count() })
+    .from(items)
+    .where(and(eq(items.issueId, issueId), eq(items.status, "owned")));
   return total;
 }
 
@@ -396,6 +474,7 @@ function toIssue(row: typeof issues.$inferSelect, itemCount: number): Issue {
     mintage: row.mintage,
     comment: row.comment,
     removedFromNumistaAt: row.removedFromNumistaAt,
+    unmatchedOnLinkAt: row.unmatchedOnLinkAt,
     itemCount,
   };
 }

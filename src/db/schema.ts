@@ -100,6 +100,12 @@ export const issues = pgTable(
      * because it still has Items. Null while Numista lists it, and always null for hand-added Issues.
      */
     removedFromNumistaAt: timestamp("removed_from_numista_at", { withTimezone: true }),
+    /**
+     * When Linking its Type to Numista couldn't match this hand-added Issue to one of Numista's.
+     * It's kept, listed for the collector to resolve (merge into a Numista Issue, or keep), and
+     * cleared once they do. Always null for Issues from Numista.
+     */
+    unmatchedOnLinkAt: timestamp("unmatched_on_link_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -113,6 +119,10 @@ export const issues = pgTable(
           AND ${table.yearFrom} <= ${table.yearTo})`,
     ),
     check("issues_mintage_not_negative", sql`${table.mintage} IS NULL OR ${table.mintage} >= 0`),
+    check(
+      "issues_unmatched_only_hand_entered",
+      sql`${table.unmatchedOnLinkAt} IS NULL OR ${table.origin} = 'hand_entered'`,
+    ),
   ],
 );
 
