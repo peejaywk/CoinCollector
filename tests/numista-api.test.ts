@@ -2,7 +2,7 @@
 // with hand-written, made-up responses (./numista/responses.ts), each checked against Numista's
 // published schema first. Nothing here reaches the network.
 import { describe, expect, it } from "vitest";
-import { numistaApi } from "@/numista/api";
+import { numistaApi, type NumistaCall } from "@/numista/api";
 import {
   NumistaNotConfigured,
   NumistaRateLimited,
@@ -278,5 +278,74 @@ describe("Numista's limit of 10 simultaneous requests", () => {
       }) as never,
     });
     for (let i = 0; i < 3; i++) await expect(numista.getType(1)).rejects.toThrow(NumistaUnavailable);
+  });
+});
+
+describe("reporting each call, for the metrics and the monthly quota", () => {
+  function observed(answers: Record<string, Answer>, options: { timeoutMs?: number } = {}) {
+    const calls: NumistaCall[] = [];
+    const { fetch } = fakeFetch(answers);
+    const numista = numistaApi({
+      apiKey: API_KEY,
+      baseUrl: "https://numista.test/v3",
+      fetch,
+      observe: (call) => calls.push(call),
+      ...options,
+    });
+    return { numista, calls };
+  }
+  const outcomes = (calls: NumistaCall[]) => calls.map(({ operation, outcome }) => `${operation} ${outcome}`);
+
+  it("reports each call that went well, with its operation and how long it took", async () => {
+    const { numista, calls } = observed({
+      "/v3/catalogues": { body: responses.catalogues },
+      "/v3/types": { body: responses.searchByReference },
+      "/v3/types/900001": { body: responses.florinType },
+      "/v3/types/900001/issues": { body: responses.florinIssues },
+    });
+
+    await numista.searchTypes({ catalogue: "KM", number: "13" });
+    await numista.getType(900001);
+    await numista.getIssues(900001);
+
+    expect(outcomes(calls)).toEqual(["catalogues ok", "search ok", "type ok", "issues ok"]);
+    for (const call of calls) expect(call.seconds).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each([
+    [429, "rate_limited"],
+    [401, "rejected"],
+    [403, "rejected"],
+    [404, "not_found"],
+    [503, "bad_response"],
+  ])("reports HTTP %i as %s", async (status, outcome) => {
+    const { numista, calls } = observed({ "/v3/types/1": { body: responses.errorBody, status } });
+    await expect(numista.getType(1)).rejects.toThrow();
+    expect(outcomes(calls)).toEqual([`type ${outcome}`]);
+  });
+
+  it("reports an answer it couldn't read as bad_response", async () => {
+    const { numista, calls } = observed({
+      "/v3/types/1": () => Promise.resolve(new Response("<html>Maintenance</html>", { status: 200 })),
+    });
+    await expect(numista.getType(1)).rejects.toThrow(NumistaUnavailable);
+    expect(outcomes(calls)).toEqual(["type bad_response"]);
+  });
+
+  it("tells a call that couldn't connect from one that timed out", async () => {
+    const unreachable = observed({ "/v3/types/1": () => Promise.reject(new TypeError("fetch failed")) });
+    await expect(unreachable.numista.getType(1)).rejects.toThrow(NumistaUnavailable);
+    expect(outcomes(unreachable.calls)).toEqual(["type unreachable"]);
+
+    const calls: NumistaCall[] = [];
+    const slow = numistaApi({
+      apiKey: API_KEY,
+      timeoutMs: 20,
+      observe: (call) => calls.push(call),
+      fetch: ((_: string, init: RequestInit) =>
+        new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))) as never,
+    });
+    await expect(slow.getType(1)).rejects.toThrow(/took too long/);
+    expect(outcomes(calls)).toEqual(["type timeout"]);
   });
 });

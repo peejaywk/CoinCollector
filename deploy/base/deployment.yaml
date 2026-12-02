@@ -54,8 +54,8 @@ spec:
             # only port the Cloudflare Tunnel may route to.
             - name: http
               containerPort: 3000
-            # Health (and later metrics), without the Access check. Only for the kubelet and
-            # Prometheus inside the cluster; never route the tunnel here.
+            # Health and metrics, without the Access check. Only for the kubelet and Prometheus
+            # inside the cluster; never route the tunnel here.
             - name: internal
               containerPort: 3001
           env:

@@ -9,6 +9,13 @@
 #   collector-email  the collector's identity, the only one let in
 # The app refuses to start without them.
 #
+# Optional: NUMISTA_MONTHLY_QUOTA (default 2000) sets the quota the metrics compare usage with.
+#
+# Monitoring (ServiceMonitor and Grafana dashboard) needs kube-prometheus-stack, or at least the
+# ServiceMonitor CRD (monitoring.coreos.com/v1), in the cluster. The labels match the chart's
+# defaults: Prometheus selects `release: kube-prometheus-stack` and Grafana's dashboard sidecar
+# loads ConfigMaps labelled `grafana_dashboard: "1"` from every namespace.
+#
 # Optionally, a Secret named `coincollector-numista` with the key `api-key`: the Numista API key
 # used to search and import Types. The app starts without it; only Numista features are off.
 #
@@ -26,6 +33,18 @@ resources:
   - migration-job.yaml
   - deployment.yaml
   - service.yaml
+  - servicemonitor.yaml
+configMapGenerator:
+  # The Grafana dashboard, stored as code. Edit dashboards/coincollector.json (exported from
+  # Grafana with "Export for sharing externally" off) rather than the dashboard in Grafana, which
+  # the sidecar would overwrite.
+  - name: coincollector-dashboard
+    files:
+      - dashboards/coincollector.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
 images:
   # release-please bumps this in the release PR, and the release pipeline pins the published
   # copy to the release image's digest. Never `latest`.

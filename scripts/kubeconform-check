@@ -1,0 +1,14 @@
+#!/bin/bash
+# kubeconform as every script here runs it: strict, against the Kubernetes version CI's kind
+# cluster runs (see scripts/kind-smoke-test), and with schemas for the CRDs the base uses.
+#
+# The ServiceMonitor schema comes from the datreeio/CRDs-catalog, pinned to a commit. The kind
+# smoke test also applies the ServiceMonitor against the real CRD of the prometheus-operator
+# version home-cluster's kube-prometheus-stack runs.
+set -euo pipefail
+
+KUBERNETES_VERSION="${KUBERNETES_VERSION:-1.37.0}"
+CRD_SCHEMAS="https://raw.githubusercontent.com/datreeio/CRDs-catalog/27233a506de0085e71c7f9702597806a7f95eb24/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+
+exec kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+  -schema-location default -schema-location "$CRD_SCHEMAS" "$@"

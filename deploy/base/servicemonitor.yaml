@@ -1,0 +1,21 @@
+# Tells kube-prometheus-stack's Prometheus to scrape the app's metrics from the Service's
+# internal port (ADR 0007), which the Cloudflare Tunnel never routes to.
+#
+# home-cluster's Prometheus picks up ServiceMonitors labelled `release: kube-prometheus-stack`
+# (the chart's default selector, for a Helm release of that name) in any namespace.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: coincollector
+  labels:
+    app: coincollector
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: coincollector
+  endpoints:
+    - port: internal
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

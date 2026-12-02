@@ -204,3 +204,13 @@ export const itemPhotos = pgTable(
     check("item_photos_size_positive", sql`${table.sizeBytes} > 0`),
   ],
 );
+
+/**
+ * Requests sent to Numista's API, per calendar month (UTC), for the monthly quota metric. Kept in
+ * the database so the count survives restarts and is shared by every replica.
+ */
+export const numistaUsage = pgTable("numista_usage", {
+  /** The first day of the month. */
+  month: date("month").primaryKey(),
+  requests: integer("requests").notNull().default(0),
+});

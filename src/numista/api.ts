@@ -5,7 +5,10 @@
 //   a limit shared by everything that uses this adapter.
 // - Responses are checked against the parts of Numista's schema we use, then translated to the
 //   gateway's own shapes. Anything unreadable counts as an outage, not a crash.
+// - Every call is reported to `observe` (when given) with its outcome, for metrics and the
+//   monthly quota count.
 import { z } from "zod";
+import type { NumistaOperation, NumistaOutcome } from "@/observability/metrics";
 import {
   NumistaNotConfigured,
   NumistaRateLimited,
@@ -31,7 +34,12 @@ export type NumistaApiOptions = {
   fetch?: typeof fetch;
   maxConcurrent?: number;
   timeoutMs?: number;
+  /** Told about every call once it's finished, however it went. It must not throw. */
+  observe?: (call: NumistaCall) => void;
 };
+
+/** One finished call to Numista's API. */
+export type NumistaCall = { operation: NumistaOperation; outcome: NumistaOutcome; seconds: number };
 
 // --- Numista's wire format (only the fields we read) --------------------------------------------
 
@@ -103,40 +111,62 @@ export function numistaApi(options: NumistaApiOptions): NumistaGateway {
   const limit = concurrencyLimit(options.maxConcurrent ?? NUMISTA_MAX_CONCURRENT);
   let catalogueIds: Promise<Map<string, number>> | undefined;
 
-  async function get<T>(path: string, schema: z.ZodType<T>, notFound?: () => Error): Promise<T> {
-    // The slot is held until the whole body has arrived: until then the request is still in flight.
-    const { status, text } = await limit(async () => {
-      try {
-        const response = await doFetch(`${baseUrl}${path}`, {
-          headers: { "Numista-API-Key": options.apiKey, accept: "application/json" },
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        return { status: response.status, text: await response.text() };
-      } catch (error) {
-        const timedOut = (error as Error).name === "TimeoutError";
-        throw new NumistaUnavailable(timedOut ? "it took too long to answer" : "it couldn't be reached");
-      }
-    });
-    if (status === 429) throw new NumistaRateLimited();
-    if (status === 401 || status === 403) {
-      throw new NumistaNotConfigured("Numista turned down the API key. Check NUMISTA_API_KEY.");
-    }
-    if (status === 404 && notFound) throw notFound();
-    if (status < 200 || status > 299) throw new NumistaUnavailable(`HTTP ${status}`);
-    let body: unknown;
+  async function get<T>(
+    operation: NumistaOperation,
+    path: string,
+    schema: z.ZodType<T>,
+    notFound?: () => Error,
+  ): Promise<T> {
+    let outcome: NumistaOutcome = "bad_response";
+    let started: number | undefined;
     try {
-      body = JSON.parse(text);
-    } catch {
-      throw new NumistaUnavailable("its answer wasn't JSON");
+      // The slot is held until the whole body has arrived: until then the request is still in flight.
+      const { status, text } = await limit(async () => {
+        started = performance.now();
+        try {
+          const response = await doFetch(`${baseUrl}${path}`, {
+            headers: { "Numista-API-Key": options.apiKey, accept: "application/json" },
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          return { status: response.status, text: await response.text() };
+        } catch (error) {
+          const timedOut = (error as Error).name === "TimeoutError";
+          outcome = timedOut ? "timeout" : "unreachable";
+          throw new NumistaUnavailable(timedOut ? "it took too long to answer" : "it couldn't be reached");
+        }
+      });
+      if (status === 429) {
+        outcome = "rate_limited";
+        throw new NumistaRateLimited();
+      }
+      if (status === 401 || status === 403) {
+        outcome = "rejected";
+        throw new NumistaNotConfigured("Numista turned down the API key. Check NUMISTA_API_KEY.");
+      }
+      if (status === 404 && notFound) {
+        outcome = "not_found";
+        throw notFound();
+      }
+      if (status < 200 || status > 299) throw new NumistaUnavailable(`HTTP ${status}`);
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        throw new NumistaUnavailable("its answer wasn't JSON");
+      }
+      const parsed = schema.safeParse(body);
+      if (!parsed.success) throw new NumistaUnavailable("its answer wasn't in the expected format");
+      outcome = "ok";
+      return parsed.data;
+    } finally {
+      // Only calls that got as far as sending a request are reported.
+      if (started !== undefined) options.observe?.({ operation, outcome, seconds: (performance.now() - started) / 1000 });
     }
-    const parsed = schema.safeParse(body);
-    if (!parsed.success) throw new NumistaUnavailable("its answer wasn't in the expected format");
-    return parsed.data;
   }
 
   /** Numista's reference catalogues, by upper-cased code. Fetched once, then kept. */
   function catalogues(): Promise<Map<string, number>> {
-    catalogueIds ??= get("/catalogues", cataloguesResponse).then(
+    catalogueIds ??= get("catalogues", "/catalogues", cataloguesResponse).then(
       (body) => new Map(body.catalogues.map((c) => [c.code.toUpperCase(), c.id])),
     );
     // Don't keep a failure: the next search tries again.
@@ -156,7 +186,7 @@ export function numistaApi(options: NumistaApiOptions): NumistaGateway {
         params.set("catalogue", String(id));
         params.set("number", search.number);
       }
-      const body = await get(`/types?${params}`, searchResponse);
+      const body = await get("search", `/types?${params}`, searchResponse);
       return {
         total: body.count,
         page,
@@ -173,7 +203,7 @@ export function numistaApi(options: NumistaApiOptions): NumistaGateway {
     },
 
     async getType(numistaId: number): Promise<NumistaType> {
-      const t = await get(`/types/${numistaId}?lang=en`, typeResponse, () => new NumistaTypeNotFound(numistaId));
+      const t = await get("type", `/types/${numistaId}?lang=en`, typeResponse, () => new NumistaTypeNotFound(numistaId));
       return {
         numistaId: t.id,
         title: t.title,
@@ -193,6 +223,7 @@ export function numistaApi(options: NumistaApiOptions): NumistaGateway {
 
     async getIssues(numistaId: number): Promise<NumistaIssue[]> {
       const issues = await get(
+        "issues",
         `/types/${numistaId}/issues?lang=en`,
         issuesResponse,
         () => new NumistaTypeNotFound(numistaId),

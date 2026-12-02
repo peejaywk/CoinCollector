@@ -164,8 +164,27 @@ export const api = {
     request<T>(method, path, undefined, rawBody, options),
 };
 
-/** The internal port: health (and later metrics), reachable only inside the cluster. */
+/** The internal port: health and metrics, reachable only inside the cluster. */
 export const internal = {
   get: async <T = Json>(path: string) =>
     read<T>(await handleInternal(new Request(new URL(path, "http://coincollector.internal")))),
+  /** For a response that isn't JSON, such as /metrics. */
+  text: async (path: string) => {
+    const response = await handleInternal(new Request(new URL(path, "http://coincollector.internal")));
+    return { status: response.status, contentType: response.headers.get("content-type"), body: await response.text() };
+  },
 };
+
+/**
+ * The value of one sample in a /metrics scrape, e.g. `sample(body, "x_total", { outcome: "ok" })`,
+ * or 0 when there's no such sample. Labels not given are not checked.
+ */
+export function sample(body: string, name: string, labels: Record<string, string> = {}): number {
+  for (const line of body.split("\n")) {
+    const match = /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})? (\S+)$/.exec(line);
+    if (!match || match[1] !== name) continue;
+    const got = Object.fromEntries([...(match[2] ?? "").matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    if (Object.entries(labels).every(([key, value]) => got[key] === value)) return Number(match[3]);
+  }
+  return 0;
+}

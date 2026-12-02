@@ -1,10 +1,13 @@
 import { accessSettings } from "@/access/access";
 import { startInternalServer } from "@/internal/server";
+import { instrumentHttp } from "@/observability/http";
+import { log } from "@/observability/log";
 
 const started = Symbol.for("coincollector.started");
 
 /**
- * Runs when the server starts: checks the Access settings, then starts the internal server.
+ * Runs when the server starts: checks the Access settings, starts measuring HTTP requests,
+ * then starts the internal server.
  * Outside `next dev` it refuses to start (exits) when the settings are missing or invalid, or
  * when the development bypass is switched on.
  */
@@ -15,15 +18,14 @@ export function startup() {
   try {
     const settings = accessSettings();
     if (settings.devBypass) {
-      console.warn(
-        JSON.stringify({ level: "warn", msg: "CF_ACCESS_DEV_BYPASS is on: every request is treated as the collector" }),
-      );
+      log.warn("CF_ACCESS_DEV_BYPASS is on: every request is treated as the collector");
     }
   } catch (error) {
-    console.error(JSON.stringify({ level: "fatal", msg: (error as Error).message }));
+    log.fatal((error as Error).message);
     if (process.env.NODE_ENV !== "development") process.exit(1);
   }
 
   global[started] = true;
+  instrumentHttp();
   startInternalServer();
 }

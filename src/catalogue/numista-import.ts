@@ -5,8 +5,17 @@
 import { and, count, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { issues, items, types } from "@/db/schema";
-import type { NumistaImage, NumistaIssue, NumistaSearch, NumistaType, NumistaTypeSummary } from "@/numista/gateway";
+import {
+  NumistaError,
+  type NumistaImage,
+  type NumistaIssue,
+  type NumistaSearch,
+  type NumistaType,
+  type NumistaTypeSummary,
+} from "@/numista/gateway";
 import { getNumista } from "@/numista/numista";
+import { log } from "@/observability/log";
+import { metrics, type ImportOutcome, type RefreshOutcome } from "@/observability/metrics";
 import { getType, TypeNotFound, type CatalogueType, type Issue } from "./catalogue";
 
 export type NumistaSearchResult = NumistaTypeSummary & {
@@ -63,7 +72,29 @@ export async function searchNumista(search: NumistaSearch) {
   };
 }
 
+/** Imports Numista Type `numistaId` with all its Issues, counting the outcome in the metrics. */
 export async function importFromNumista(numistaId: number): Promise<{ type: CatalogueType; issues: Issue[] }> {
+  try {
+    const imported = await importType(numistaId);
+    metrics().numistaImports.inc({ outcome: "imported" });
+    log.info("Imported a Type from Numista", { numistaId, typeId: imported.type.id, issues: imported.issues.length });
+    return imported;
+  } catch (error) {
+    const outcome = importOutcome(error);
+    metrics().numistaImports.inc({ outcome });
+    if (outcome !== "duplicate") log.warn("Couldn't import a Type from Numista", { numistaId, outcome, error });
+    throw error;
+  }
+}
+
+function importOutcome(error: unknown): ImportOutcome {
+  if (error instanceof TypeAlreadyImported) return "duplicate";
+  if (error instanceof NumistaTypeUnusable) return "unusable";
+  if (error instanceof NumistaError) return "numista_error";
+  return "error";
+}
+
+async function importType(numistaId: number): Promise<{ type: CatalogueType; issues: Issue[] }> {
   // Checked first, so a duplicate costs none of the monthly quota.
   await refuseDuplicate(numistaId);
 
@@ -93,9 +124,33 @@ export async function importFromNumista(numistaId: number): Promise<{ type: Cata
  * added. A Numista Issue that Numista has dropped is deleted if it has no Items, and otherwise kept
  * and flagged. The collector's own notes and hand-added Issues stay as they are.
  */
-export async function refreshFromNumista(
-  typeId: string,
-): Promise<{ type: CatalogueType; issues: Issue[]; changes: RefreshChanges }> {
+export async function refreshFromNumista(typeId: string): Promise<Refreshed> {
+  try {
+    const refreshed = await refreshType(typeId);
+    metrics().numistaRefreshes.inc({ outcome: "refreshed" });
+    log.info("Refreshed a Type from Numista", { typeId, numistaId: refreshed.type.numistaId, ...refreshed.changes });
+    return refreshed;
+  } catch (error) {
+    const outcome = refreshOutcome(error);
+    metrics().numistaRefreshes.inc({ outcome });
+    if (outcome !== "not_numista" && outcome !== "not_found") {
+      log.warn("Couldn't refresh a Type from Numista", { typeId, outcome, error });
+    }
+    throw error;
+  }
+}
+
+type Refreshed = { type: CatalogueType; issues: Issue[]; changes: RefreshChanges };
+
+function refreshOutcome(error: unknown): RefreshOutcome {
+  if (error instanceof NotFromNumista) return "not_numista";
+  if (error instanceof TypeNotFound) return "not_found";
+  if (error instanceof NumistaTypeUnusable) return "unusable";
+  if (error instanceof NumistaError) return "numista_error";
+  return "error";
+}
+
+async function refreshType(typeId: string): Promise<Refreshed> {
   const { type } = await getType(typeId);
   if (type.origin !== "numista" || type.numistaId === null) throw new NotFromNumista();
   const numistaId = type.numistaId;
