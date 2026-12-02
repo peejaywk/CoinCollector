@@ -1,4 +1,4 @@
-// Grade and Finish, shared by the database schema, the API, the UI and (later) Goals' Minimum grade.
+// Grade, Finish and Item status, shared by the database schema, the API, the UI and (later) Goals' Minimum grade.
 // Plain constants with no imports, so client components can use them.
 
 /** The seven-step Grade scale, lowest first, so "at or above" is a comparison of positions. */
@@ -13,4 +13,18 @@ export const FINISH_LABELS: Record<Finish, string> = {
   business_strike: "Business strike",
   proof: "Proof",
   specimen: "Specimen",
+};
+
+/** Whether an Item is in the collection (Owned) or has left it. Only Owned Items count as the collection. */
+export const ITEM_STATUSES = ["owned", "sold", "swapped", "lost"] as const;
+export type ItemStatus = (typeof ITEM_STATUSES)[number];
+/** The statuses of an Item that has left the collection and is kept as history. */
+export type LeftStatus = Exclude<ItemStatus, "owned">;
+export const LEFT_STATUSES = ["sold", "swapped", "lost"] as const satisfies readonly LeftStatus[];
+
+export const ITEM_STATUS_LABELS: Record<ItemStatus, string> = {
+  owned: "Owned",
+  sold: "Sold",
+  swapped: "Swapped",
+  lost: "Lost",
 };

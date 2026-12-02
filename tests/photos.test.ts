@@ -297,6 +297,22 @@ describe.each(backends)("Item photos (%s)", (_name, makeBackend) => {
     });
   });
 
+  it("keeps an Item's photos when it leaves the collection, and when it comes back", async () => {
+    const item = await anItem();
+    const photo = (await upload(item.id, image.jpeg())).body.photo;
+
+    const sold = await api.put(`/api/items/${item.id}/status`, { status: "sold", date: "2026-11-01" });
+    expect(sold.status).toBe(200);
+    expect((await photosOf(item.id)).map((p) => p.id)).toEqual([photo.id]);
+    // A Sold Item is history, but it can still gain and lose photos.
+    const added = (await upload(item.id, image.png())).body.photo;
+    expect((await api.delete(`/api/items/${item.id}/photos/${added.id}`)).status).toBe(204);
+
+    expect((await api.put(`/api/items/${item.id}/status`, { status: "owned" })).status).toBe(200);
+    expect((await photosOf(item.id)).map((p) => p.id)).toEqual([photo.id]);
+    expect(await backend.keys()).toEqual([`items/${item.id}/photos/${photo.id}`]);
+  });
+
   it("needs the collector's Cloudflare Access token, like every other request", async () => {
     const item = await anItem();
     await upload(item.id, image.jpeg());

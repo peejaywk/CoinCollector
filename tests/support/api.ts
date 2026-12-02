@@ -24,6 +24,7 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
   { pattern: "/api/issuers", load: () => import("@/app/api/issuers/route") },
   { pattern: "/api/types", load: () => import("@/app/api/types/route") },
   { pattern: "/api/types/:id", load: () => import("@/app/api/types/[id]/route") },
+  { pattern: "/api/types/:id/refresh", load: () => import("@/app/api/types/[id]/refresh/route") },
   { pattern: "/api/types/:id/issues", load: () => import("@/app/api/types/[id]/issues/route") },
   { pattern: "/api/issues/:id", load: () => import("@/app/api/issues/[id]/route") },
   { pattern: "/api/issues/:id/items", load: () => import("@/app/api/issues/[id]/items/route") },
@@ -34,6 +35,8 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
     pattern: "/api/items/:id/photos/:photoId",
     load: () => import("@/app/api/items/[id]/photos/[photoId]/route"),
   },
+  { pattern: "/api/items/:id/status", load: () => import("@/app/api/items/[id]/status/route") },
+  { pattern: "/api/history", load: () => import("@/app/api/history/route") },
   { pattern: "/api/numista/types", load: () => import("@/app/api/numista/types/route") },
   {
     pattern: "/api/numista/types/:numistaId/import",
@@ -149,6 +152,8 @@ export const api = {
     request<T>("POST", path, body, undefined, options),
   patch: <T = Json>(path: string, body: unknown, options?: RequestOptions) =>
     request<T>("PATCH", path, body, undefined, options),
+  put: <T = Json>(path: string, body: unknown, options?: RequestOptions) =>
+    request<T>("PUT", path, body, undefined, options),
   delete: <T = Json>(path: string, options?: RequestOptions) =>
     request<T>("DELETE", path, undefined, undefined, options),
   /** Sends a multipart/form-data body, e.g. a file upload. */

@@ -1,5 +1,5 @@
 {
-  "id": "bf8df355-0723-432c-b7a8-3d1859321f89",
+  "id": "c495c1a8-cf6c-4e76-be58-df0614b8b3e9",
   "prevId": "3d0b1915-1a51-43fe-b4e2-f36db5b2f46d",
   "version": "7",
   "dialect": "postgresql",
@@ -147,100 +147,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.item_photos": {
-      "name": "item_photos",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "object_key": {
-          "name": "object_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_type": {
-          "name": "content_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "size_bytes": {
-          "name": "size_bytes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "item_photos_item_id": {
-          "name": "item_photos_item_id",
-          "columns": [
-            {
-              "expression": "item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "item_photos_item_id_items_id_fk": {
-          "name": "item_photos_item_id_items_id_fk",
-          "tableFrom": "item_photos",
-          "tableTo": "items",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "item_photos_object_key_unique": {
-          "name": "item_photos_object_key_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "object_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "item_photos_size_positive": {
-          "name": "item_photos_size_positive",
-          "value": "\"item_photos\".\"size_bytes\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.items": {
       "name": "items",
       "schema": "",
@@ -332,6 +238,32 @@
           "primaryKey": false,
           "notNull": false
         },
+        "status": {
+          "name": "status",
+          "type": "item_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'owned'"
+        },
+        "status_date": {
+          "name": "status_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_price": {
+          "name": "sale_price",
+          "type": "numeric(12, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_currency": {
+          "name": "sale_currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -353,6 +285,21 @@
           "columns": [
             {
               "expression": "issue_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "items_status": {
+          "name": "items_status",
+          "columns": [
+            {
+              "expression": "status",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -426,6 +373,22 @@
         "items_currency_code": {
           "name": "items_currency_code",
           "value": "\"items\".\"currency\" IS NULL OR \"items\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
+        "items_status_date": {
+          "name": "items_status_date",
+          "value": "(\"items\".\"status\" = 'owned') = (\"items\".\"status_date\" IS NULL)"
+        },
+        "items_sale_only_when_sold": {
+          "name": "items_sale_only_when_sold",
+          "value": "\"items\".\"status\" = 'sold' OR (\"items\".\"sale_price\" IS NULL AND \"items\".\"sale_currency\" IS NULL)"
+        },
+        "items_sale_price_not_negative": {
+          "name": "items_sale_price_not_negative",
+          "value": "\"items\".\"sale_price\" IS NULL OR \"items\".\"sale_price\" >= 0"
+        },
+        "items_sale_currency_code": {
+          "name": "items_sale_currency_code",
+          "value": "\"items\".\"sale_currency\" IS NULL OR \"items\".\"sale_currency\" ~ '^[A-Z]{3}$'"
         }
       },
       "isRLSEnabled": false
@@ -735,6 +698,16 @@
         "EF",
         "AU",
         "UNC"
+      ]
+    },
+    "public.item_status": {
+      "name": "item_status",
+      "schema": "public",
+      "values": [
+        "owned",
+        "sold",
+        "swapped",
+        "lost"
       ]
     },
     "public.origin": {

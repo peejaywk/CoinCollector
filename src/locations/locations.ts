@@ -1,11 +1,11 @@
-import { asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { listItems, type Item } from "@/collection/items";
+import { listItems, owned, type Item } from "@/collection/items";
 import { getDb } from "@/db/client";
 import { items, locations } from "@/db/schema";
 
 export type Location = { id: string; name: string };
-/** A Location in a list, with how many Items it holds. */
+/** A Location in a list, with how many Owned Items it holds. */
 export type LocationSummary = Location & { itemCount: number };
 
 export const locationNameSchema = z
@@ -35,7 +35,9 @@ export class LocationHoldsItems extends Error {
 }
 
 const columns = { id: locations.id, name: locations.name };
-const itemCount = sql<number>`(SELECT count(*) FROM items WHERE items.location_id = locations.id)::int`;
+// Only Owned Items count: a Sold, Swapped or Lost Item is no longer in the Location.
+const itemCount = sql<number>`(SELECT count(*) FROM items
+  WHERE items.location_id = locations.id AND items.status = 'owned')::int`;
 
 export async function listLocations(): Promise<LocationSummary[]> {
   return getDb()
@@ -44,7 +46,7 @@ export async function listLocations(): Promise<LocationSummary[]> {
     .orderBy(asc(sql`lower(${locations.name})`));
 }
 
-/** A Location with the Items it holds. */
+/** A Location with the Owned Items it holds. */
 export async function getLocation(id: string): Promise<{ location: LocationSummary; items: Item[] }> {
   if (!isUuid(id)) throw new LocationNotFound();
   const [location] = await getDb()
@@ -55,7 +57,10 @@ export async function getLocation(id: string): Promise<{ location: LocationSumma
   return { location, items: await listItems({ locationId: id }) };
 }
 
-/** Deletes a Location, unless it holds Items: they have to be moved first. */
+/**
+ * Deletes a Location, unless it holds Owned Items: they have to be moved first. Items that have
+ * left the collection but still remember the Location lose it.
+ */
 export async function deleteLocation(id: string): Promise<void> {
   if (!isUuid(id)) throw new LocationNotFound();
   try {
@@ -66,8 +71,15 @@ export async function deleteLocation(id: string): Promise<void> {
         .where(eq(locations.id, id))
         .for("update");
       if (!location) throw new LocationNotFound();
-      const [{ total }] = await tx.select({ total: count() }).from(items).where(eq(items.locationId, id));
+      const [{ total }] = await tx
+        .select({ total: count() })
+        .from(items)
+        .where(and(eq(items.locationId, id), owned));
       if (total > 0) throw new LocationHoldsItems(total);
+      await tx
+        .update(items)
+        .set({ locationId: null, position: null, updatedAt: new Date() })
+        .where(and(eq(items.locationId, id), ne(items.status, "owned")));
       await tx.delete(locations).where(eq(locations.id, id));
     });
   } catch (error) {
