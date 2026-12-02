@@ -50,4 +50,4 @@ images:
   # copy to the release image's digest. Never `latest`.
   - name: coincollector
     newName: ghcr.io/peejaywk/coincollector
-    newTag: 1.1.0 # x-release-please-version
+    newTag: 1.2.0 # x-release-please-version

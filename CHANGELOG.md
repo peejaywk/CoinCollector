@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/peejaywk/CoinCollector/compare/v1.1.0...v1.2.0) (2026-12-02)
+
+
+### Features
+
+* Goals and Gaps ([#39](https://github.com/peejaywk/CoinCollector/issues/39)) ([e6231b6](https://github.com/peejaywk/CoinCollector/commit/e6231b6416969a7c9255344ccdd5f9a5d06d3eed)), closes [#13](https://github.com/peejaywk/CoinCollector/issues/13)
+* link a hand-entered Type to Numista ([#38](https://github.com/peejaywk/CoinCollector/issues/38)) ([bf2d09c](https://github.com/peejaywk/CoinCollector/commit/bf2d09c339f338314e65333886f0bd2bf4f6c697))
+
+
+### Bug Fixes
+
+* **release:** publish after the release PR merges ([#37](https://github.com/peejaywk/CoinCollector/issues/37)) ([43aed21](https://github.com/peejaywk/CoinCollector/commit/43aed21af0dc711e5f6a35c06f94edd799f5ec10))
+* **release:** publish after the release PR merges, and allow republishing a tag ([43aed21](https://github.com/peejaywk/CoinCollector/commit/43aed21af0dc711e5f6a35c06f94edd799f5ec10))
+
 ## [1.1.0](https://github.com/peejaywk/CoinCollector/compare/v1.0.0...v1.1.0) (2026-12-02)
 
 
