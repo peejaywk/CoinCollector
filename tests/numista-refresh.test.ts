@@ -219,6 +219,21 @@ describe("refreshing an imported Type", () => {
     );
   });
 
+  it("keeps a dropped Issue whose only Item is no longer Owned, since history needs it", async () => {
+    const { type, byNumistaId } = await importCrown();
+    const item = await addItem(byNumistaId[8002].id);
+    expect((await api.put(`/api/items/${item.id}/status`, { status: "lost", date: "2026-01-10" })).status).toBe(200);
+    numista.add(crown, [crownIssues[0], crownIssues[2]]);
+
+    const response = await refresh(type.id);
+
+    expect(response.body.changes).toEqual({ added: 0, updated: 0, removed: 0, flagged: 1 });
+    expect(response.body.issues.find((i: { id: string }) => i.id === byNumistaId[8002].id)).toMatchObject({
+      removedFromNumistaAt: expect.any(String),
+      itemCount: 0,
+    });
+  });
+
   it("lets the collector delete a flagged Issue once its Items have gone", async () => {
     const { type, byNumistaId } = await importCrown();
     const item = await addItem(byNumistaId[8002].id);

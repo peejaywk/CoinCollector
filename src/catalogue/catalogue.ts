@@ -37,7 +37,7 @@ export type CatalogueType = {
   images: { obverse: TypeImage | null; reverse: TypeImage | null };
   lastRefreshedAt: Date | null;
   issueCount: number;
-  /** How many Items the collector has of this Type, across all its Issues. */
+  /** How many Owned Items the collector has of this Type, across all its Issues. */
   itemCount: number;
 };
 
@@ -59,7 +59,7 @@ export type Issue = {
    * Items; once they're moved, the collector can delete it. Null otherwise.
    */
   removedFromNumistaAt: Date | null;
-  /** How many Items the collector has of this Issue. */
+  /** How many Owned Items the collector has of this Issue. */
   itemCount: number;
 };
 
@@ -95,9 +95,11 @@ export class InvalidCatalogueEntry extends Error {}
 
 // Written out in full: Drizzle leaves column names unqualified inside a subquery like this one.
 const issueCount = sql<number>`(SELECT count(*) FROM issues WHERE issues.type_id = types.id)::int`;
+// Only Owned Items count as the collection.
 const typeItemCount = sql<number>`(SELECT count(*) FROM items JOIN issues ON issues.id = items.issue_id
-  WHERE issues.type_id = types.id)::int`;
-const issueItemCount = sql<number>`(SELECT count(*) FROM items WHERE items.issue_id = issues.id)::int`;
+  WHERE issues.type_id = types.id AND items.status = 'owned')::int`;
+const issueItemCount = sql<number>`(SELECT count(*) FROM items
+  WHERE items.issue_id = issues.id AND items.status = 'owned')::int`;
 
 export async function listIssuers(): Promise<Issuer[]> {
   return getDb()

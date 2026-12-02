@@ -30,6 +30,8 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
   { pattern: "/api/issues/:id/items", load: () => import("@/app/api/issues/[id]/items/route") },
   { pattern: "/api/items", load: () => import("@/app/api/items/route") },
   { pattern: "/api/items/:id", load: () => import("@/app/api/items/[id]/route") },
+  { pattern: "/api/items/:id/status", load: () => import("@/app/api/items/[id]/status/route") },
+  { pattern: "/api/history", load: () => import("@/app/api/history/route") },
   { pattern: "/api/numista/types", load: () => import("@/app/api/numista/types/route") },
   {
     pattern: "/api/numista/types/:numistaId/import",
@@ -144,6 +146,8 @@ export const api = {
     request<T>("POST", path, body, undefined, options),
   patch: <T = Json>(path: string, body: unknown, options?: RequestOptions) =>
     request<T>("PATCH", path, body, undefined, options),
+  put: <T = Json>(path: string, body: unknown, options?: RequestOptions) =>
+    request<T>("PUT", path, body, undefined, options),
   delete: <T = Json>(path: string, options?: RequestOptions) =>
     request<T>("DELETE", path, undefined, undefined, options),
   /** Sends a body that isn't valid JSON. */

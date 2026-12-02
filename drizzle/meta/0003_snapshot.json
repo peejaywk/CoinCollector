@@ -1,5 +1,5 @@
 {
-  "id": "a4d0bf1b-2d7e-4b9e-80b9-cd92d074b8ce",
+  "id": "c495c1a8-cf6c-4e76-be58-df0614b8b3e9",
   "prevId": "3d0b1915-1a51-43fe-b4e2-f36db5b2f46d",
   "version": "7",
   "dialect": "postgresql",
@@ -67,12 +67,6 @@
         "comment": {
           "name": "comment",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "removed_from_numista_at": {
-          "name": "removed_from_numista_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -244,6 +238,32 @@
           "primaryKey": false,
           "notNull": false
         },
+        "status": {
+          "name": "status",
+          "type": "item_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'owned'"
+        },
+        "status_date": {
+          "name": "status_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_price": {
+          "name": "sale_price",
+          "type": "numeric(12, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_currency": {
+          "name": "sale_currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -265,6 +285,21 @@
           "columns": [
             {
               "expression": "issue_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "items_status": {
+          "name": "items_status",
+          "columns": [
+            {
+              "expression": "status",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -338,6 +373,22 @@
         "items_currency_code": {
           "name": "items_currency_code",
           "value": "\"items\".\"currency\" IS NULL OR \"items\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
+        "items_status_date": {
+          "name": "items_status_date",
+          "value": "(\"items\".\"status\" = 'owned') = (\"items\".\"status_date\" IS NULL)"
+        },
+        "items_sale_only_when_sold": {
+          "name": "items_sale_only_when_sold",
+          "value": "\"items\".\"status\" = 'sold' OR (\"items\".\"sale_price\" IS NULL AND \"items\".\"sale_currency\" IS NULL)"
+        },
+        "items_sale_price_not_negative": {
+          "name": "items_sale_price_not_negative",
+          "value": "\"items\".\"sale_price\" IS NULL OR \"items\".\"sale_price\" >= 0"
+        },
+        "items_sale_currency_code": {
+          "name": "items_sale_currency_code",
+          "value": "\"items\".\"sale_currency\" IS NULL OR \"items\".\"sale_currency\" ~ '^[A-Z]{3}$'"
         }
       },
       "isRLSEnabled": false
@@ -647,6 +698,16 @@
         "EF",
         "AU",
         "UNC"
+      ]
+    },
+    "public.item_status": {
+      "name": "item_status",
+      "schema": "public",
+      "values": [
+        "owned",
+        "sold",
+        "swapped",
+        "lost"
       ]
     },
     "public.origin": {

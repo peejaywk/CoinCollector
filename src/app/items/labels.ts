@@ -1,10 +1,20 @@
 // Shared wording for the collection screens.
 import type { Item } from "@/collection/items";
-import { FINISH_LABELS, FINISHES, GRADES, type Finish, type Grade } from "@/collection/grades";
+import {
+  FINISH_LABELS,
+  FINISHES,
+  GRADES,
+  ITEM_STATUS_LABELS,
+  LEFT_STATUSES,
+  type Finish,
+  type Grade,
+  type ItemStatus,
+  type LeftStatus,
+} from "@/collection/grades";
 import { issueLabel } from "../catalogue/labels";
 
-export type { Item, Finish, Grade };
-export { FINISH_LABELS, FINISHES, GRADES };
+export type { Item, Finish, Grade, ItemStatus, LeftStatus };
+export { FINISH_LABELS, FINISHES, GRADES, ITEM_STATUS_LABELS, LEFT_STATUSES };
 
 /** "1 Florin, 1967 T". */
 export function itemTitle(item: Item) {
@@ -26,4 +36,11 @@ export function itemSummary(item: Item) {
 export function priceLabel(price: string | null, currency: string | null) {
   if (price === null) return null;
   return currency ? `${price} ${currency}` : price;
+}
+
+/** "Sold 2025-03-14 for 15.00 GBP", or null for an Owned Item. */
+export function statusLabel(item: Item) {
+  if (item.status === "owned") return null;
+  const sale = item.sale ? priceLabel(item.sale.price, item.sale.currency) : null;
+  return [ITEM_STATUS_LABELS[item.status], item.statusDate, sale ? `for ${sale}` : null].filter(Boolean).join(" ");
 }
