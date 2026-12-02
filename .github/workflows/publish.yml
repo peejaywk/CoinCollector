@@ -29,6 +29,11 @@ on:
         description: The dev container image, which provides cosign, syft, flux and kustomize
         type: string
         required: true
+      ref:
+        description: Git ref to build and package, e.g. v1.2.3. Defaults to the commit that triggered the caller.
+        type: string
+        required: false
+        default: ""
     outputs:
       image-digest:
         description: Digest of the multi-arch image index
@@ -58,6 +63,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - id: rev
+        run: echo "sha=$(git -c safe.directory='*' rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -71,7 +80,7 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.rev.outputs.sha }}
             org.opencontainers.image.version=${{ inputs.version }}
             org.opencontainers.image.description=CoinCollector
             org.opencontainers.image.licenses=NONE
@@ -197,6 +206,10 @@ jobs:
       DIGEST: ${{ needs.merge.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - id: rev
+        run: echo "sha=$(git -c safe.directory='*' rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Log in to GHCR
         env:
           GH_ACTOR: ${{ github.actor }}
@@ -208,7 +221,7 @@ jobs:
         name: Push the base as an OCI artifact
         env:
           SOURCE: https://github.com/${{ github.repository }}
-          REVISION: ${{ inputs.version }}@sha1:${{ github.sha }}
+          REVISION: ${{ inputs.version }}@sha1:${{ steps.rev.outputs.sha }}
         run: |
           flux push artifact "oci://${MANIFESTS}:${VERSION}" \
             --path "$RUNNER_TEMP/manifests" \
@@ -241,6 +254,8 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - name: Log in to GHCR
         # The packages may be private; verifying a public release needs no login.
         env:
