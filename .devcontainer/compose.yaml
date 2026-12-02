@@ -15,9 +15,24 @@ services:
       DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/coincollector
       # Tests create a throwaway database per test on the same server.
       TEST_DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/postgres
+      # Item photos (ADR 0008). In dev they go to the local S3-compatible server below; the
+      # credentials are its made-up root key, not AWS's.
+      PHOTOS_BUCKET: coincollector-photos
+      PHOTOS_S3_ENDPOINT: http://s3:7070
+      # Signed URLs point here, where the browser reaches the s3 service (forwarded by devcontainer.json).
+      PHOTOS_S3_PUBLIC_ENDPOINT: http://localhost:7070
+      AWS_REGION: eu-west-2
+      AWS_ACCESS_KEY_ID: devaccesskey
+      AWS_SECRET_ACCESS_KEY: devsecretkey
+      # Photo API tests run against the same server, each in a bucket of its own.
+      TEST_S3_ENDPOINT: http://s3:7070
+      TEST_S3_ACCESS_KEY_ID: devaccesskey
+      TEST_S3_SECRET_ACCESS_KEY: devsecretkey
     depends_on:
       postgres:
         condition: service_healthy
+      s3:
+        condition: service_started
 
   postgres:
     image: postgres:18.7-bookworm
@@ -33,6 +48,24 @@ services:
       timeout: 5s
       retries: 30
 
+  # A local S3-compatible server for Item photos (ADR 0008), so dev and tests never touch AWS.
+  s3:
+    image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    environment:
+      ROOT_ACCESS_KEY_ID: devaccesskey
+      ROOT_SECRET_ACCESS_KEY: devsecretkey
+      VGW_REGION: eu-west-2
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /data
+      # Object metadata (content type) in files beside the data, not extended attributes, which
+      # Docker's filesystems don't always support.
+      VGW_BACKEND_ARGS: --sidecar /meta
+    volumes:
+      - s3-data:/data
+      - s3-meta:/meta
+
 volumes:
   node-modules:
   postgres-data:
+  s3-data:
+  s3-meta:

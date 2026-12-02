@@ -181,3 +181,26 @@ export const items = pgTable(
     check("items_sale_currency_code", sql`${table.saleCurrency} IS NULL OR ${table.saleCurrency} ~ '^[A-Z]{3}$'`),
   ],
 );
+
+/** An Item photo: the collector's own photo of an Item. The image is in the photo bucket under `objectKey`. */
+export const itemPhotos = pgTable(
+  "item_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /**
+     * Deleting an Item deletes its photo rows. The app deletes the objects from the bucket first
+     * (src/collection/items.ts), so this only tidies up the rows.
+     */
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    objectKey: text("object_key").notNull().unique(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("item_photos_item_id").on(table.itemId),
+    check("item_photos_size_positive", sql`${table.sizeBytes} > 0`),
+  ],
+);

@@ -147,6 +147,7 @@ verify:
 - **Image**: the base runs `ghcr.io/peejaywk/coincollector` at the tag in `kustomization.yaml`. In the published artifact, it's also pinned to the release's digest.
 - **Cloudflare Access**: the base expects a Secret named `coincollector-access`, with the keys `team-domain`, `audience` and `collector-email` (see [Access](#access)). `home-cluster` provides it. The Cloudflare Tunnel must route to the Service's `http` port (3000), never its `internal` port (3001).
 - **Numista** (optional): the base reads the Numista API key from a Secret named `coincollector-numista`, key `api-key` (see [Numista](#numista)). `home-cluster` provides it. Without it the app still starts; only Numista search and import are off.
+- **Photos** (optional): the base reads the photo bucket's settings from a Secret named `coincollector-photos`, keys `bucket`, `region`, `access-key-id` and `secret-access-key` (see [Item photos](#item-photos)). `home-cluster` provides the bucket and the Secret. Without it the app still starts; only photos are off.
 - **Database**: the base expects the Secret CloudNativePG generates for a cluster named `coincollector-db`: `coincollector-db-app`, with the connection string under `uri`. `home-cluster` provides the cluster.
 - **Migrations** ([ADR 0003](docs/adr/0003-one-nextjs-app-not-microservices.md)): the `coincollector-migrate` Job runs `node src/db/migrate.ts`. The app's pods start with an init container, `node src/db/migrate.ts --wait`, that waits until every migration in their image has been applied, so they never serve against an old schema. The Job carries Flux's `force` annotation, so Flux recreates it (and reruns the migrations) when a release changes the image.
 - **[`deploy/kind`](deploy/kind/)**: the base plus a disposable Postgres in an emptyDir, made-up Access settings and the PR's `coincollector:ci` image. CI's smoke test uses it; it's never deployed anywhere real, so its credentials are throwaway test values.
@@ -211,9 +212,37 @@ Each physical coin is an **Item** on exactly one Issue, with its **Grade** (`G`,
 | --- | --- |
 | `POST /api/issues/:id/items` | Records an Item: `grade` required; `finish` (default `business_strike`), `slabGrade` (`company`, `grade`, `number`), `acquisition` (`date`, `source`, `price`, `currency`), `locationId`, `position`, `notes` |
 | `GET /api/items?typeId=…&issuer=…&year=…&grade=…&locationId=…` | Items, filtered by any of these. `year` also matches undated Issues struck in that year |
-| `GET` / `PATCH` / `DELETE /api/items/:id` | Reads an Item, edits it (`issueId` moves it to another Issue; a `slabGrade` or `acquisition` sent replaces the whole of it), or deletes it |
+| `GET` / `PATCH` / `DELETE /api/items/:id` | Reads an Item, edits it (`issueId` moves it to another Issue; a `slabGrade` or `acquisition` sent replaces the whole of it), or deletes it with its photos |
+| `GET /api/items/:id/photos` | The Item's photos, oldest first, each with a signed `url` that works until `urlExpiresAt` (5 minutes) |
+| `POST /api/items/:id/photos` | Uploads a photo: `multipart/form-data` with the image in the `photo` field. JPEG, PNG or WebP (by content, not name), up to 10 MB: `415` and `413` otherwise |
+| `DELETE /api/items/:id/photos/:photoId` | Deletes a photo, from the bucket too |
 | `GET /api/locations` | Locations, each with how many Items it holds |
 | `GET` / `PATCH` / `DELETE /api/locations/:id` | Reads a Location with its Items, renames it, or deletes it (`409` while it holds Items: move them first) |
+
+## Item photos
+
+The collector's own photos of an Item, taken with the phone's camera or chosen from files on the Item's page, are stored in a private, versioned AWS S3 bucket, off the home server ([ADR 0008](docs/adr/0008-item-photos-in-s3-tested-against-versitygw.md)). An upload is held in memory and goes straight to the bucket, never to the node's disk. Photos are only ever shown through presigned URLs that expire after 5 minutes; the page fetches fresh ones before they run out. Deleting a photo or its Item deletes the objects from the bucket first, so if the bucket can't be reached nothing is deleted and the API answers `503`.
+
+The settings come from the environment, never the repo:
+
+| Variable | What it is |
+| --- | --- |
+| `PHOTOS_BUCKET` | The photo bucket's name. Without it, photos are off (`503` with an explanation) and everything else works |
+| `AWS_REGION` | The bucket's region (default `eu-west-2`) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The photo IAM user's key, or anything else the AWS SDK's default credential chain accepts |
+| `PHOTOS_S3_ENDPOINT` | Dev and tests only: an S3-compatible server instead of AWS, e.g. `http://s3:7070` |
+| `PHOTOS_S3_PUBLIC_ENDPOINT` | Dev only: where the browser reaches that server, if not at `PHOTOS_S3_ENDPOINT` |
+
+What the app expects of the bucket (the Terraform lives in `home-cluster`, #17):
+
+- public access blocked, S3-managed encryption, versioning on, so deleted photos can be recovered;
+- an IAM user that may only `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/items/*`. The app never lists, creates or configures buckets;
+- objects are keyed `items/<item id>/photos/<photo id>`, with their content type set;
+- no CORS rules are needed: browsers only `GET` objects through presigned URLs in `<img>` tags and links.
+
+In the dev container, the app uses a local S3-compatible server, [versitygw](https://github.com/versity/versitygw) (the `s3` service in [`.devcontainer/compose.yaml`](.devcontainer/compose.yaml)), with a made-up root key. [`scripts/setup`](scripts/setup) creates the `coincollector-photos` bucket in it (`node scripts/create-dev-bucket.ts`); tests make their own.
+
+Photo API tests ([`tests/photos.test.ts`](tests/photos.test.ts)) run every case twice: with an in-memory fake store ([`tests/support/fake-photo-store.ts`](tests/support/fake-photo-store.ts)), and against a fresh bucket on that versitygw server through the real S3 adapter, fetching the signed URLs to check they work, are refused without a valid signature, and expire. CI runs the same pinned image as a service container, so it never calls AWS. `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY_ID` and `TEST_S3_SECRET_ACCESS_KEY` point the tests at it.
 
 ## Numista
 

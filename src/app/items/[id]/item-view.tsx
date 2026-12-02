@@ -8,6 +8,7 @@ import { issuerHref } from "../../catalogue/labels";
 import { ItemForm } from "../item-form";
 import { FINISH_LABELS, ITEM_STATUS_LABELS, itemTitle, priceLabel, type Item } from "../labels";
 import { StatusForm } from "./status-form";
+import { ItemPhotos } from "./item-photos";
 
 /** One Item: its details, with editing, moving, changing its status and deleting. */
 export function ItemView({ id }: { id: string }) {
@@ -36,7 +37,7 @@ export function ItemView({ id }: { id: string }) {
 
   async function deleteItem() {
     if (!item) return;
-    if (!window.confirm(`Delete this ${itemTitle(item)} Item? This can’t be undone.`)) return;
+    if (!window.confirm(`Delete this ${itemTitle(item)} Item and its photos? This can’t be undone.`)) return;
     try {
       await send(`/api/items/${item.id}`, "DELETE");
       router.push(`/catalogue/types/${item.issue.type.id}`);
@@ -152,6 +153,7 @@ export function ItemView({ id }: { id: string }) {
               Delete Item
             </button>
           </div>
+          <ItemPhotos itemId={item.id} />
         </>
       )}
     </>
