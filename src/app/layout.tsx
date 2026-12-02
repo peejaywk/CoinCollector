@@ -20,6 +20,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Link href="/catalogue">Catalogue</Link>
             <Link href="/items">Items</Link>
             <Link href="/locations">Locations</Link>
+            <Link href="/history">History</Link>
           </nav>
         </header>
         <main>{children}</main>

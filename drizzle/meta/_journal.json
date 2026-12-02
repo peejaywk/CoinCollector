@@ -22,6 +22,13 @@
       "when": 1796038911166,
       "tag": "0002_items",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796040789192,
+      "tag": "0003_item_status",
+      "breakpoints": true
     }
   ]
 }
