@@ -1,0 +1,1 @@
+ALTER TABLE "issues" ADD COLUMN "removed_from_numista_at" timestamp with time zone;

@@ -22,6 +22,10 @@ The external coin catalogue that **Types** and **Issues** can be imported from. 
 **Linking**:
 Attaching a hand-entered **Type** to its **Numista** N#. Its **Origin** becomes Numista, and its existing **Issues** are matched by year and mint mark.
 
+**Refresh**:
+Re-pulling an imported **Type** from **Numista** on demand. Its details and its Numista **Issues** are updated in place and new Issues are added. Hand-added Issues and **Items** are never touched. An Issue Numista has dropped is deleted, or kept and flagged if it has Items.
+_Avoid_: Sync, re-import
+
 ## Goals
 
 **Goal**:

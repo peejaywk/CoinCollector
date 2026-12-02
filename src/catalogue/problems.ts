@@ -1,7 +1,7 @@
 import { json, problem } from "@/lib/http";
 import { NumistaError, NumistaNotConfigured, NumistaRateLimited, NumistaTypeNotFound, NumistaUnknownCatalogue } from "@/numista/gateway";
 import { HasItems, ImportedReadOnly, InvalidCatalogueEntry, IssueNotFound, TypeNotFound } from "./catalogue";
-import { NumistaTypeUnusable, TypeAlreadyImported } from "./numista-import";
+import { NotFromNumista, NumistaTypeUnusable, TypeAlreadyImported } from "./numista-import";
 
 /** Turns a catalogue error into its HTTP response. Anything else is rethrown. */
 export function catalogueProblem(error: unknown): Response {
@@ -11,6 +11,7 @@ export function catalogueProblem(error: unknown): Response {
   if (error instanceof ImportedReadOnly) return problem(409, error.message);
   if (error instanceof TypeAlreadyImported) return json({ error: error.message, typeId: error.typeId }, 409);
   if (error instanceof NumistaTypeUnusable) return problem(422, error.message);
+  if (error instanceof NotFromNumista) return problem(409, error.message);
   return numistaProblem(error);
 }
 

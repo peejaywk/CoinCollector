@@ -1,13 +1,13 @@
 // Finding Types on Numista and importing them into the catalogue, one at a time, when the
 // collector asks (ADR 0001: never in bulk). An import copies the Type's details and all its
 // Issues, with Origin = Numista and Numista's ids kept. Photos stay on Numista: only their
-// links and credits are stored.
-import { eq, inArray } from "drizzle-orm";
+// links and credits are stored. A refresh re-pulls an imported Type the same way, on demand.
+import { and, count, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { issues, types } from "@/db/schema";
+import { issues, items, types } from "@/db/schema";
 import type { NumistaImage, NumistaIssue, NumistaSearch, NumistaType, NumistaTypeSummary } from "@/numista/gateway";
 import { getNumista } from "@/numista/numista";
-import { getType, type CatalogueType, type Issue } from "./catalogue";
+import { getType, TypeNotFound, type CatalogueType, type Issue } from "./catalogue";
 
 export type NumistaSearchResult = NumistaTypeSummary & {
   /** The catalogue's Type with this N#, if it's already been imported. */
@@ -26,6 +26,25 @@ export class TypeAlreadyImported extends Error {
 
 /** Numista's data for this Type breaks one of the catalogue's rules, so it can't be stored as it is. */
 export class NumistaTypeUnusable extends Error {}
+
+/** Only a Type whose Origin is Numista can be refreshed from it. */
+export class NotFromNumista extends Error {
+  constructor() {
+    super("This Type was entered by hand, so there's nothing on Numista to refresh it from");
+  }
+}
+
+/** What a refresh did to the Type's Numista Issues. Hand-added Issues are never touched. */
+export type RefreshChanges = {
+  /** Issues Numista has gained since the last import or refresh. */
+  added: number;
+  /** Issues whose year, mint mark, mintage or comment Numista has changed. */
+  updated: number;
+  /** Issues Numista has dropped that had no Items, so they were deleted. */
+  removed: number;
+  /** Issues Numista has dropped that have Items, so they were kept and flagged. */
+  flagged: number;
+};
 
 export async function searchNumista(search: NumistaSearch) {
   const results = await getNumista().searchTypes(search);
@@ -66,6 +85,91 @@ export async function importFromNumista(numistaId: number): Promise<{ type: Cata
     throw error;
   }
   return getType(id);
+}
+
+/**
+ * Re-pulls an imported Type from Numista: its details are overwritten with Numista's, its Numista
+ * Issues are updated in place (so their Items stay attached), and Issues Numista has gained are
+ * added. A Numista Issue that Numista has dropped is deleted if it has no Items, and otherwise kept
+ * and flagged. The collector's own notes and hand-added Issues stay as they are.
+ */
+export async function refreshFromNumista(
+  typeId: string,
+): Promise<{ type: CatalogueType; issues: Issue[]; changes: RefreshChanges }> {
+  const { type } = await getType(typeId);
+  if (type.origin !== "numista" || type.numistaId === null) throw new NotFromNumista();
+  const numistaId = type.numistaId;
+
+  // Both calls finish before anything is written, so a Numista failure leaves the Type as it was.
+  const numista = getNumista();
+  const [numistaType, numistaIssues] = await Promise.all([numista.getType(numistaId), numista.getIssues(numistaId)]);
+  const typeRow = toTypeRow(numistaType);
+  const issueRows = numistaIssues.map((issue) => toIssueRow(issue, numistaType));
+
+  let changes: RefreshChanges;
+  try {
+    changes = await getDb().transaction(async (tx) => {
+      const [locked] = await tx.select({ id: types.id }).from(types).where(eq(types.id, typeId)).for("update");
+      if (!locked) throw new TypeNotFound();
+      const now = new Date();
+      await tx
+        .update(types)
+        .set({ ...typeRow, lastRefreshedAt: now, updatedAt: now })
+        .where(eq(types.id, typeId));
+
+      // Locked, so an Item can't be added to an Issue between counting its Items and deleting it.
+      const current = await tx
+        .select()
+        .from(issues)
+        .where(and(eq(issues.typeId, typeId), eq(issues.origin, "numista")))
+        .for("update");
+      const byNumistaId = new Map(current.map((row) => [row.numistaIssueId, row]));
+      const result: RefreshChanges = { added: 0, updated: 0, removed: 0, flagged: 0 };
+
+      for (const row of issueRows) {
+        const existing = byNumistaId.get(row.numistaIssueId);
+        if (!existing) {
+          await tx.insert(issues).values({ ...row, typeId });
+          result.added++;
+          continue;
+        }
+        byNumistaId.delete(row.numistaIssueId);
+        const changed = (["year", "yearFrom", "yearTo", "mintMark", "mintage", "comment"] as const).some(
+          (field) => existing[field] !== row[field],
+        );
+        if (!changed && existing.removedFromNumistaAt === null) continue;
+        // Numista listing an Issue again clears its flag.
+        await tx
+          .update(issues)
+          .set({ ...row, removedFromNumistaAt: null, updatedAt: now })
+          .where(eq(issues.id, existing.id));
+        if (changed) result.updated++;
+      }
+
+      // What's left is no longer on Numista.
+      for (const gone of byNumistaId.values()) {
+        const [{ itemTotal }] = await tx.select({ itemTotal: count() }).from(items).where(eq(items.issueId, gone.id));
+        if (itemTotal === 0) {
+          await tx.delete(issues).where(eq(issues.id, gone.id));
+          result.removed++;
+        } else {
+          if (gone.removedFromNumistaAt === null) {
+            await tx.update(issues).set({ removedFromNumistaAt: now, updatedAt: now }).where(eq(issues.id, gone.id));
+          }
+          result.flagged++;
+        }
+      }
+      return result;
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new NumistaTypeUnusable(
+        `Numista now lists an Issue of N# ${numistaId} that's already in another Type, so it can't be refreshed yet`,
+      );
+    }
+    throw error;
+  }
+  return { ...(await getType(typeId)), changes };
 }
 
 async function refuseDuplicate(numistaId: number) {

@@ -54,6 +54,11 @@ export type Issue = {
   mintMark: string | null;
   mintage: number | null;
   comment: string | null;
+  /**
+   * When a refresh found Numista no longer lists this imported Issue. It was kept because it has
+   * Items; once they're moved, the collector can delete it. Null otherwise.
+   */
+  removedFromNumistaAt: Date | null;
   /** How many Owned Items the collector has of this Issue. */
   itemCount: number;
 };
@@ -254,9 +259,14 @@ export async function deleteIssue(id: string): Promise<void> {
   if (!isUuid(id)) throw new IssueNotFound();
   await refuseIfItemsAppear("Issue", () =>
     getDb().transaction(async (tx) => {
-      const [issue] = await tx.select({ origin: issues.origin }).from(issues).where(eq(issues.id, id)).for("update");
+      const [issue] = await tx
+        .select({ origin: issues.origin, removedFromNumistaAt: issues.removedFromNumistaAt })
+        .from(issues)
+        .where(eq(issues.id, id))
+        .for("update");
       if (!issue) throw new IssueNotFound();
-      if (issue.origin === "numista") {
+      // An Issue Numista has dropped is the collector's to delete, once its Items are moved.
+      if (issue.origin === "numista" && issue.removedFromNumistaAt === null) {
         throw new ImportedReadOnly("This Issue was imported from Numista, so it can't be deleted on its own");
       }
       const itemTotal = await countItems(tx, eq(issues.id, id));
@@ -385,6 +395,7 @@ function toIssue(row: typeof issues.$inferSelect, itemCount: number): Issue {
     mintMark: row.mintMark,
     mintage: row.mintage,
     comment: row.comment,
+    removedFromNumistaAt: row.removedFromNumistaAt,
     itemCount,
   };
 }

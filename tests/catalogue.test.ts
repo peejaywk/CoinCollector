@@ -181,6 +181,7 @@ describe("hand-entered Issues", () => {
       mintMark: "H",
       mintage: 146_490_400,
       comment: "Heaton",
+      removedFromNumistaAt: null,
       itemCount: 0,
     });
 

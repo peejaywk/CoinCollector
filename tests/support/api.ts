@@ -24,6 +24,7 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
   { pattern: "/api/issuers", load: () => import("@/app/api/issuers/route") },
   { pattern: "/api/types", load: () => import("@/app/api/types/route") },
   { pattern: "/api/types/:id", load: () => import("@/app/api/types/[id]/route") },
+  { pattern: "/api/types/:id/refresh", load: () => import("@/app/api/types/[id]/refresh/route") },
   { pattern: "/api/types/:id/issues", load: () => import("@/app/api/types/[id]/issues/route") },
   { pattern: "/api/issues/:id", load: () => import("@/app/api/issues/[id]/route") },
   { pattern: "/api/issues/:id/items", load: () => import("@/app/api/issues/[id]/items/route") },

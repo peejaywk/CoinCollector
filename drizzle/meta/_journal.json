@@ -29,6 +29,13 @@
       "when": 1796040789192,
       "tag": "0003_item_status",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796217961398,
+      "tag": "0004_issue_removed_from_numista",
+      "breakpoints": true
     }
   ]
 }

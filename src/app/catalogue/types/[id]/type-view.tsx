@@ -26,6 +26,8 @@ export function TypeView({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [editingIssueId, setEditingIssueId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const response = await fetch(`/api/types/${id}`);
@@ -54,6 +56,23 @@ export function TypeView({ id }: { id: string }) {
       router.push(issuerHref(type.issuer));
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  async function refreshFromNumista() {
+    if (!type) return;
+    setError(null);
+    setRefreshNote(null);
+    setRefreshing(true);
+    try {
+      const data = await send(`/api/types/${type.id}/refresh`, "POST");
+      setType(data.type);
+      setIssues(data.issues);
+      setRefreshNote(changesLabel(data.changes));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -119,6 +138,27 @@ export function TypeView({ id }: { id: string }) {
           {type.images.obverse && <NumistaSide label="Obverse" image={type.images.obverse} />}
           {type.images.reverse && <NumistaSide label="Reverse" image={type.images.reverse} />}
         </div>
+      )}
+
+      {imported && (
+        <p className="row">
+          <span className="hint small">
+            {type.lastRefreshedAt
+              ? `Last refreshed from Numista ${new Date(type.lastRefreshedAt).toLocaleString("en-GB", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}`
+              : "Not yet refreshed from Numista"}
+          </span>
+          <button type="button" className="secondary" onClick={refreshFromNumista} disabled={refreshing}>
+            {refreshing ? "Refreshing…" : "Refresh from Numista"}
+          </button>
+        </p>
+      )}
+      {refreshNote && (
+        <p role="status" className="hint">
+          {refreshNote}
+        </p>
       )}
 
       {error && (
@@ -198,6 +238,7 @@ export function TypeView({ id }: { id: string }) {
                       issue.mintage === null ? null : `Mintage ${issue.mintage.toLocaleString("en-GB")}`,
                       issue.comment,
                       originLabel(issue.origin),
+                      issue.removedFromNumistaAt ? "No longer on Numista: kept because it has Items" : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -206,6 +247,11 @@ export function TypeView({ id }: { id: string }) {
                 <Link href={`/items/new?issue=${issue.id}`} className="button">
                   Add Item
                 </Link>
+                {issue.origin === "numista" && issue.removedFromNumistaAt && (
+                  <button type="button" className="secondary" onClick={() => deleteIssue(issue)}>
+                    Delete
+                  </button>
+                )}
                 {issue.origin === "hand_entered" && (
                   <>
                     <button
@@ -233,4 +279,15 @@ export function TypeView({ id }: { id: string }) {
       <IssueForm typeId={type.id} submitLabel="Add Issue" onSaved={() => void refresh()} />
     </>
   );
+}
+
+/** "Refreshed: 1 Issue added, 2 updated." */
+function changesLabel(changes: { added: number; updated: number; removed: number; flagged: number }) {
+  const parts = [
+    changes.added && `${countLabel(changes.added, "Issue", "Issues")} added`,
+    changes.updated && `${changes.updated} updated`,
+    changes.removed && `${changes.removed} removed`,
+    changes.flagged && `${changes.flagged} no longer on Numista but kept for their Items`,
+  ].filter(Boolean);
+  return parts.length === 0 ? "Refreshed: no changes to the Issues." : `Refreshed: ${parts.join(", ")}.`;
 }
