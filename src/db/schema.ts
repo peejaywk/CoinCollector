@@ -9,6 +9,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -213,6 +214,41 @@ export const itemPhotos = pgTable(
     index("item_photos_item_id").on(table.itemId),
     check("item_photos_size_positive", sql`${table.sizeBytes} > 0`),
   ],
+);
+
+/**
+ * A Goal: a named list of Issues the collector aims to own. With a Minimum grade, only an Owned
+ * Item at or above it fills an Issue's place. Goals are lightweight: deleting one never touches Items.
+ */
+export const goals = pgTable(
+  "goals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    minimumGrade: grade("minimum_grade"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Goal names are unique regardless of case, like Location names.
+  (table) => [uniqueIndex("goals_name_unique").on(sql`lower(${table.name})`)],
+);
+
+/**
+ * Which Issues are in which Goals. An Issue can be in several Goals. Deleting a Goal, or an Issue,
+ * removes its memberships and nothing else.
+ */
+export const goalIssues = pgTable(
+  "goal_issues",
+  {
+    goalId: uuid("goal_id")
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    issueId: uuid("issue_id")
+      .notNull()
+      .references(() => issues.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.goalId, table.issueId] }), index("goal_issues_issue_id").on(table.issueId)],
 );
 
 /**
