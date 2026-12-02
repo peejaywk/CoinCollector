@@ -110,6 +110,39 @@ describe("imports", () => {
   });
 });
 
+describe("refreshes", () => {
+  it("counts each refresh by outcome", async () => {
+    const numista = new FakeNumista().add({ numistaId: 910101, title: "5 Pence - Testland" });
+    setNumista(numista);
+    const outcomes = ["refreshed", "not_numista", "not_found", "numista_error", "unusable", "error"];
+    const refreshes = async () => {
+      const body = await scrape();
+      return Object.fromEntries(
+        outcomes.map((outcome) => [outcome, sample(body, "coincollector_numista_refreshes_total", { outcome })]),
+      );
+    };
+    const imported = await api.post("/api/numista/types/910101/import", {});
+    const handEntered = await api.post("/api/types", { issuer: "Republic of Testland", title: "Token" });
+    const before = await refreshes();
+
+    expect((await api.post(`/api/types/${imported.body.type.id}/refresh`, undefined)).status).toBe(200);
+    expect((await api.post(`/api/types/${handEntered.body.type.id}/refresh`, undefined)).status).toBe(409);
+    expect((await api.post("/api/types/00000000-0000-4000-8000-000000000000/refresh", undefined)).status).toBe(404);
+    numista.failWith(new NumistaUnavailable());
+    expect((await api.post(`/api/types/${imported.body.type.id}/refresh`, undefined)).status).toBe(502);
+
+    const after = await refreshes();
+    expect(Object.fromEntries(outcomes.map((o) => [o, after[o] - before[o]]))).toEqual({
+      refreshed: 1,
+      not_numista: 1,
+      not_found: 1,
+      numista_error: 1,
+      unusable: 0,
+      error: 0,
+    });
+  });
+});
+
 describe("the Grafana dashboard (deploy/base/dashboards)", () => {
   it("only queries metrics the app exports", async () => {
     const dashboard = JSON.parse(readFileSync("deploy/base/dashboards/coincollector.json", "utf8"));

@@ -14,7 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { FINISHES, GRADES } from "../collection/grades";
+import { FINISHES, GRADES, ITEM_STATUSES } from "../collection/grades";
 
 export const locations = pgTable(
   "locations",
@@ -95,6 +95,11 @@ export const issues = pgTable(
     mintMark: text("mint_mark"),
     mintage: bigint("mintage", { mode: "number" }),
     comment: text("comment"),
+    /**
+     * When a refresh found that Numista no longer lists this Issue. It's kept, rather than deleted,
+     * because it still has Items. Null while Numista lists it, and always null for hand-added Issues.
+     */
+    removedFromNumistaAt: timestamp("removed_from_numista_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -116,6 +121,9 @@ export const grade = pgEnum("grade", GRADES);
 
 /** How an Item was struck. Separate from its Grade. */
 export const finish = pgEnum("finish", FINISHES);
+
+/** Whether an Item is Owned or has left the collection (Sold, Swapped or Lost). */
+export const itemStatus = pgEnum("item_status", ITEM_STATUSES);
 
 export const items = pgTable(
   "items",
@@ -140,11 +148,18 @@ export const items = pgTable(
     price: numeric("price", { precision: 12, scale: 2 }),
     currency: text("currency"),
     notes: text("notes"),
+    // Item status. Every Item starts Owned. One that has left the collection has the date it left,
+    // and a Sold one can record what it sold for, in its own currency.
+    status: itemStatus("status").notNull().default("owned"),
+    statusDate: date("status_date"),
+    salePrice: numeric("sale_price", { precision: 12, scale: 2 }),
+    saleCurrency: text("sale_currency"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("items_issue_id").on(table.issueId),
+    index("items_status").on(table.status),
     index("items_location_id").on(table.locationId),
     check(
       "items_slab_grade_complete",
@@ -154,6 +169,39 @@ export const items = pgTable(
     check("items_position_needs_location", sql`${table.position} IS NULL OR ${table.locationId} IS NOT NULL`),
     check("items_price_not_negative", sql`${table.price} IS NULL OR ${table.price} >= 0`),
     check("items_currency_code", sql`${table.currency} IS NULL OR ${table.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      "items_status_date",
+      sql`(${table.status} = 'owned') = (${table.statusDate} IS NULL)`,
+    ),
+    check(
+      "items_sale_only_when_sold",
+      sql`${table.status} = 'sold' OR (${table.salePrice} IS NULL AND ${table.saleCurrency} IS NULL)`,
+    ),
+    check("items_sale_price_not_negative", sql`${table.salePrice} IS NULL OR ${table.salePrice} >= 0`),
+    check("items_sale_currency_code", sql`${table.saleCurrency} IS NULL OR ${table.saleCurrency} ~ '^[A-Z]{3}$'`),
+  ],
+);
+
+/** An Item photo: the collector's own photo of an Item. The image is in the photo bucket under `objectKey`. */
+export const itemPhotos = pgTable(
+  "item_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /**
+     * Deleting an Item deletes its photo rows. The app deletes the objects from the bucket first
+     * (src/collection/items.ts), so this only tidies up the rows.
+     */
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    objectKey: text("object_key").notNull().unique(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("item_photos_item_id").on(table.itemId),
+    check("item_photos_size_positive", sql`${table.sizeBytes} > 0`),
   ],
 );
 

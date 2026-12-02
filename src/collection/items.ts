@@ -1,13 +1,15 @@
 // The collection: Items, the physical coins the collector records against an Issue, with their
 // Grade, Finish, Slab grade, Acquisition, notes, Location and Position.
-// Item status (Owned, Sold, Swapped, Lost) comes with #9; until then every Item is Owned.
-import { and, asc, desc, eq, isNull, lte, gte, or, sql, type SQL } from "drizzle-orm";
+// Every Item has an Item status. Only Owned Items are the collection; Sold, Swapped and Lost Items
+// are kept as history.
+import { and, asc, desc, eq, isNull, lte, gte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { IssueNotFound } from "@/catalogue/catalogue";
 import { getDb } from "@/db/client";
 import { issues, items, locations, types } from "@/db/schema";
-import type { Finish, Grade } from "./grades";
-import type { ItemEdit, ItemFilter, ItemInput } from "./validation";
+import { deleteItemPhotos } from "./photos";
+import type { Finish, Grade, ItemStatus } from "./grades";
+import type { ItemEdit, ItemFilter, ItemInput, StatusChange } from "./validation";
 
 export type SlabGrade = { company: string; grade: string; number: string | null };
 
@@ -31,9 +33,21 @@ export type ItemIssue = {
   type: { id: string; issuer: string; title: string; denomination: string | null };
 };
 
+/** What a Sold Item sold for. Either part may be unknown. */
+export type Sale = {
+  /** A decimal string, e.g. "15.00", in `currency`. */
+  price: string | null;
+  currency: string | null;
+};
+
 export type Item = {
   id: string;
   issue: ItemIssue;
+  status: ItemStatus;
+  /** When the Item left the collection (an ISO date). Null while it's Owned. */
+  statusDate: string | null;
+  /** The sale price of a Sold Item, if recorded. */
+  sale: Sale | null;
   grade: Grade;
   finish: Finish;
   slabGrade: SlabGrade | null;
@@ -71,11 +85,11 @@ function selectItems() {
 }
 
 /**
- * Items, filtered by any of Type, issuer, year, Grade and Location, ordered as a catalogue is:
- * by issuer, Type and Issue, then best Grade first.
+ * The collection: Owned Items, filtered by any of Type, issuer, year, Grade and Location, ordered
+ * as a catalogue is: by issuer, Type and Issue, then best Grade first.
  */
 export async function listItems(filter: ItemFilter = {}): Promise<Item[]> {
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [owned];
   if (filter.typeId !== undefined) conditions.push(eq(types.id, filter.typeId));
   if (filter.issuer !== undefined) conditions.push(eq(types.issuer, filter.issuer));
   if (filter.grade !== undefined) conditions.push(eq(items.grade, filter.grade));
@@ -99,6 +113,17 @@ export async function listItems(filter: ItemFilter = {}): Promise<Item[]> {
       desc(items.grade),
       asc(items.createdAt),
     );
+  return rows.map(toItem);
+}
+
+/**
+ * The history: Items that have left the collection (Sold, Swapped or Lost), most recently gone
+ * first, with their Acquisition and sale details.
+ */
+export async function listHistory(): Promise<Item[]> {
+  const rows = await selectItems()
+    .where(ne(items.status, "owned"))
+    .orderBy(desc(items.statusDate), desc(items.updatedAt));
   return rows.map(toItem);
 }
 
@@ -173,14 +198,46 @@ export async function editItem(id: string, edit: ItemEdit): Promise<Item> {
   return getItem(id);
 }
 
-/** Deletes an Item entered by mistake. */
+/** Deletes an Item entered by mistake, with its photos. */
 export async function deleteItem(id: string): Promise<void> {
   if (!isUuid(id)) throw new ItemNotFound();
-  const deleted = await getDb().delete(items).where(eq(items.id, id)).returning({ id: items.id });
-  if (deleted.length === 0) throw new ItemNotFound();
+  await getDb().transaction(async (tx) => {
+    const [item] = await tx.select({ id: items.id }).from(items).where(eq(items.id, id)).for("update");
+    if (!item) throw new ItemNotFound();
+    // Photos leave the bucket first. If that fails, the Item stays and can be deleted again.
+    await deleteItemPhotos(tx, id);
+    await tx.delete(items).where(eq(items.id, id));
+  });
+}
+
+/**
+ * Changes an Item's status: Sold, Swapped or Lost with the date it left the collection (and, if
+ * Sold, an optional sale price), or back to Owned to revert a change made by mistake. The Item
+ * keeps its Location and Position, so a reverted Item is back where it was.
+ */
+export async function changeStatus(id: string, change: StatusChange): Promise<Item> {
+  if (!isUuid(id)) throw new ItemNotFound();
+  const leaving = change.status !== "owned";
+  const sale = change.status === "sold" ? (change.sale ?? null) : null;
+  const updated = await getDb()
+    .update(items)
+    .set({
+      status: change.status,
+      statusDate: leaving ? (change.date ?? null) : null,
+      salePrice: sale?.price ?? null,
+      saleCurrency: sale?.currency ?? null,
+      updatedAt: new Date(),
+    })
+    .where(eq(items.id, id))
+    .returning({ id: items.id });
+  if (updated.length === 0) throw new ItemNotFound();
+  return getItem(id);
 }
 
 // Rules
+
+/** Only Owned Items are the collection. */
+export const owned = eq(items.status, "owned");
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
@@ -237,6 +294,12 @@ function toItem({ item, issue, type, location }: Row): Item {
       mintMark: issue.mintMark,
       type,
     },
+    status: item.status,
+    statusDate: item.statusDate,
+    sale:
+      item.salePrice === null && item.saleCurrency === null
+        ? null
+        : { price: item.salePrice, currency: item.saleCurrency },
     grade: item.grade,
     finish: item.finish,
     slabGrade:

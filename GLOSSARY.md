@@ -22,6 +22,10 @@ The external coin catalogue that **Types** and **Issues** can be imported from. 
 **Linking**:
 Attaching a hand-entered **Type** to its **Numista** N#. Its **Origin** becomes Numista, and its existing **Issues** are matched by year and mint mark.
 
+**Refresh**:
+Re-pulling an imported **Type** from **Numista** on demand. Its details and its Numista **Issues** are updated in place and new Issues are added. Hand-added Issues and **Items** are never touched. An Issue Numista has dropped is deleted, or kept and flagged if it has Items.
+_Avoid_: Sync, re-import
+
 ## Goals
 
 **Goal**:
@@ -62,6 +66,10 @@ _Avoid_: Storage, container
 
 **Position**:
 Free-text detail of where an **Item** sits within its **Location**, e.g. "page 4, slot 12".
+
+**Item photo**:
+The collector's own photo of an **Item**, kept in the photo bucket and shown through a short-lived signed URL.
+_Avoid_: Image (reserved for **Numista**'s obverse and reverse images of a **Type**), picture
 
 **Acquisition**:
 How the collector got an **Item**: date, **Acquisition source**, price paid and currency. Every part is optional.

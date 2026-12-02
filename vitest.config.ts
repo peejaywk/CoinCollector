@@ -19,6 +19,15 @@ export default defineConfig({
       CF_ACCESS_DEV_BYPASS: "",
       // Tests never call the real Numista: API tests use an in-memory fake, adapter tests a fake fetch.
       NUMISTA_API_KEY: "",
+      // Tests never touch a real bucket: API tests set the photo store themselves, either an
+      // in-memory fake or a fresh bucket on the S3-compatible server at TEST_S3_ENDPOINT.
+      PHOTOS_BUCKET: "",
+      PHOTOS_S3_ENDPOINT: "",
+      PHOTOS_S3_PUBLIC_ENDPOINT: "",
+      AWS_ACCESS_KEY_ID: "",
+      AWS_SECRET_ACCESS_KEY: "",
+      AWS_SESSION_TOKEN: "",
+      AWS_PROFILE: "",
     },
     // Undoes vi.stubEnv after each test.
     unstubEnvs: true,

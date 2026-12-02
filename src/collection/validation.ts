@@ -3,7 +3,7 @@
 // Rules that span fields already stored (a Position needs a Location) are checked by the
 // collection module once an edit is merged with what's there.
 import { z } from "zod";
-import { FINISHES, GRADES } from "./grades";
+import { FINISHES, GRADES, ITEM_STATUSES } from "./grades";
 
 /** Optional text: blank or null clears it. */
 function optionalText(label: string, max: number) {
@@ -76,6 +76,35 @@ export const itemInputSchema = itemFields;
 export const itemEditSchema = itemFields.partial().extend({ issueId: z.uuid("That Issue doesn't exist").optional() });
 export type ItemInput = z.infer<typeof itemInputSchema>;
 export type ItemEdit = z.infer<typeof itemEditSchema>;
+
+/**
+ * A change of Item status. Leaving the collection (Sold, Swapped or Lost) needs the date it
+ * happened; a Sold Item can also record its sale price and currency. Changing back to Owned
+ * reverts a status change made by mistake, and clears the date and sale.
+ */
+export const statusChangeSchema = z
+  .object({
+    status: z.enum(ITEM_STATUSES, "An Item status is owned, sold, swapped or lost"),
+    date: z.iso.date("A status date must be a date such as 2025-03-14").nullable().optional(),
+    sale: z
+      .object({ price: priceSchema.optional(), currency: currencySchema.optional() })
+      .nullable()
+      .optional(),
+  })
+  .superRefine((change, context) => {
+    if (change.status === "owned") {
+      if (change.date != null) context.addIssue({ code: "custom", message: "An Owned Item has no status date" });
+      if (change.sale != null) context.addIssue({ code: "custom", message: "Only a Sold Item can record a sale" });
+      return;
+    }
+    if (change.date == null) {
+      context.addIssue({ code: "custom", message: "Say when the Item was sold, swapped or lost" });
+    }
+    if (change.sale != null && change.status !== "sold") {
+      context.addIssue({ code: "custom", message: "Only a Sold Item can record a sale" });
+    }
+  });
+export type StatusChange = z.infer<typeof statusChangeSchema>;
 
 /** Filters for listing Items, read from the query string. Blank parameters are ignored. */
 export const itemFilterSchema = z.object({

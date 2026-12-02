@@ -18,6 +18,13 @@
 #
 # Optionally, a Secret named `coincollector-numista` with the key `api-key`: the Numista API key
 # used to search and import Types. The app starts without it; only Numista features are off.
+#
+# Optionally, a Secret named `coincollector-photos` for Item photos (ADR 0008), with these keys:
+#   bucket             the private, versioned S3 photo bucket's name
+#   region             its AWS region, e.g. eu-west-2
+#   access-key-id      the photo IAM user's access key, allowed only s3:PutObject, s3:GetObject
+#   secret-access-key  and s3:DeleteObject on objects in that bucket
+# The app starts without it; only photos are off, and Items without photos can still be deleted.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: coincollector

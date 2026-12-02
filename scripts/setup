@@ -10,3 +10,4 @@ sudo chown "$(id -u):$(id -g)" node_modules
 mise install
 pnpm install --frozen-lockfile
 pnpm db:migrate
+node scripts/create-dev-bucket.ts

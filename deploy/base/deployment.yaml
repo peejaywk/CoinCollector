@@ -90,6 +90,32 @@ spec:
                   name: coincollector-numista
                   key: api-key
                   optional: true
+            # Item photos in S3 (optional; ADR 0008). Uploads stream through memory to the bucket,
+            # never to disk. home-cluster supplies the Secret; see kustomization.yaml.
+            - name: PHOTOS_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: coincollector-photos
+                  key: bucket
+                  optional: true
+            - name: AWS_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: coincollector-photos
+                  key: region
+                  optional: true
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: coincollector-photos
+                  key: access-key-id
+                  optional: true
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: coincollector-photos
+                  key: secret-access-key
+                  optional: true
           startupProbe:
             httpGet:
               path: /api/health/live

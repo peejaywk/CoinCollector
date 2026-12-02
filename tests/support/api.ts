@@ -24,11 +24,19 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
   { pattern: "/api/issuers", load: () => import("@/app/api/issuers/route") },
   { pattern: "/api/types", load: () => import("@/app/api/types/route") },
   { pattern: "/api/types/:id", load: () => import("@/app/api/types/[id]/route") },
+  { pattern: "/api/types/:id/refresh", load: () => import("@/app/api/types/[id]/refresh/route") },
   { pattern: "/api/types/:id/issues", load: () => import("@/app/api/types/[id]/issues/route") },
   { pattern: "/api/issues/:id", load: () => import("@/app/api/issues/[id]/route") },
   { pattern: "/api/issues/:id/items", load: () => import("@/app/api/issues/[id]/items/route") },
   { pattern: "/api/items", load: () => import("@/app/api/items/route") },
   { pattern: "/api/items/:id", load: () => import("@/app/api/items/[id]/route") },
+  { pattern: "/api/items/:id/photos", load: () => import("@/app/api/items/[id]/photos/route") },
+  {
+    pattern: "/api/items/:id/photos/:photoId",
+    load: () => import("@/app/api/items/[id]/photos/[photoId]/route"),
+  },
+  { pattern: "/api/items/:id/status", load: () => import("@/app/api/items/[id]/status/route") },
+  { pattern: "/api/history", load: () => import("@/app/api/history/route") },
   { pattern: "/api/numista/types", load: () => import("@/app/api/numista/types/route") },
   {
     pattern: "/api/numista/types/:numistaId/import",
@@ -111,14 +119,15 @@ async function request<T>(
   method: string,
   path: string,
   body: unknown,
-  rawBody: string | undefined,
+  rawBody: string | FormData | undefined,
   options: RequestOptions = {},
 ): Promise<ApiResponse<T>> {
   const url = new URL(path, "http://coincollector.test");
   const headers = new Headers(options.headers);
   const token = options.token === undefined ? await accessToken() : options.token;
   if (token !== null) headers.set(ACCESS_TOKEN_HEADER, token);
-  if (rawBody !== undefined || body !== undefined) headers.set("content-type", "application/json");
+  // A FormData body sets its own multipart content type, with the boundary.
+  if (typeof rawBody === "string" || body !== undefined) headers.set("content-type", "application/json");
   const init = { method, headers, body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body)) };
 
   // The proxy runs first, for every path, as it does in Next.js.
@@ -143,8 +152,13 @@ export const api = {
     request<T>("POST", path, body, undefined, options),
   patch: <T = Json>(path: string, body: unknown, options?: RequestOptions) =>
     request<T>("PATCH", path, body, undefined, options),
+  put: <T = Json>(path: string, body: unknown, options?: RequestOptions) =>
+    request<T>("PUT", path, body, undefined, options),
   delete: <T = Json>(path: string, options?: RequestOptions) =>
     request<T>("DELETE", path, undefined, undefined, options),
+  /** Sends a multipart/form-data body, e.g. a file upload. */
+  form: <T = Json>(path: string, form: FormData, options?: RequestOptions) =>
+    request<T>("POST", path, undefined, form, options),
   /** Sends a body that isn't valid JSON. */
   raw: <T = Json>(method: string, path: string, rawBody: string, options?: RequestOptions) =>
     request<T>(method, path, undefined, rawBody, options),
