@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { send } from "@/lib/send";
+import { Writes } from "@/offline/connection-ui";
 import { ITEM_STATUS_LABELS, LEFT_STATUSES, type Item, type LeftStatus } from "../labels";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -77,9 +78,11 @@ export function StatusForm({
         </p>
       )}
       <div className="row">
-        <button type="submit" disabled={saving}>
-          Mark {ITEM_STATUS_LABELS[status]}
-        </button>
+        <Writes>
+          <button type="submit" disabled={saving}>
+            Mark {ITEM_STATUS_LABELS[status]}
+          </button>
+        </Writes>
         <button type="button" className="secondary" onClick={onCancel}>
           Cancel
         </button>

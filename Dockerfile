@@ -20,6 +20,8 @@ ENV NODE_ENV=production \
 # The standalone output carries only the server and the node_modules it needs.
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
+# Files served as-is, such as the service worker (public/sw.js). Standalone output leaves them out.
+COPY --from=build --chown=node:node /app/public ./public
 # The migration Job runs `node src/db/migrate.ts` (what `pnpm db:migrate` runs in development).
 COPY --from=build --chown=node:node /app/drizzle ./drizzle
 COPY --from=build --chown=node:node /app/src/db/migrate.ts ./src/db/migrate.ts

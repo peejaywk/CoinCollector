@@ -77,3 +77,9 @@ How the collector got an **Item**: date, **Acquisition source**, price paid and 
 **Acquisition source**:
 Where an **Item** was obtained, e.g. a dealer, a coin fair, eBay or change from a shop.
 _Avoid_: Source, vendor, seller
+
+## Offline
+
+**Saved copy**:
+The copy of the collection the installed app keeps on the device, so the collector can read their Owned **Items**, **Locations**, **Goals** and **Gaps** offline. It records when it was taken, and catches up by itself once the app is back online. Changes are never made to it: they need a connection.
+_Avoid_: Cache, offline data, sync

@@ -78,6 +78,44 @@ jobs:
       - name: Migrations apply cleanly
         run: pnpm db:migrate
 
+  offline:
+    name: Offline browser test
+    needs: devcontainer
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.devcontainer.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    services:
+      postgres:
+        image: postgres:18.7-bookworm
+        env:
+          POSTGRES_USER: coincollector
+          POSTGRES_PASSWORD: coincollector
+          POSTGRES_DB: coincollector
+        options: >-
+          --health-cmd "pg_isready -U coincollector -d coincollector"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      # The test makes a fresh database of its own on this server (see e2e/support/stand-in.ts).
+      TEST_DATABASE_URL: postgres://coincollector:coincollector@postgres:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright (the version pinned in package.json)
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build
+      - name: Read the installed app offline, on a phone and a desktop, behind a Cloudflare Access stand-in
+        run: pnpm test:e2e
+
   secrets:
     name: Secret scan
     needs: devcontainer

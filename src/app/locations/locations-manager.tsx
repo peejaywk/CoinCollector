@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { send } from "@/lib/send";
+import { Writes } from "@/offline/connection-ui";
 
 type Location = { id: string; name: string; itemCount: number };
 
@@ -65,18 +66,20 @@ export function LocationsManager() {
   return (
     <section>
       <form onSubmit={create} className="row">
-        <label htmlFor="new-location" className="visually-hidden">
-          New Location name
-        </label>
-        <input
-          id="new-location"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          placeholder="New Location, e.g. Album 2"
-          maxLength={100}
-          required
-        />
-        <button type="submit">Add</button>
+        <Writes>
+          <label htmlFor="new-location" className="visually-hidden">
+            New Location name
+          </label>
+          <input
+            id="new-location"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="New Location, e.g. Album 2"
+            maxLength={100}
+            required
+          />
+          <button type="submit">Add</button>
+        </Writes>
       </form>
 
       {error && (
@@ -106,7 +109,9 @@ export function LocationsManager() {
                     required
                     autoFocus
                   />
-                  <button type="submit">Save</button>
+                  <Writes>
+                    <button type="submit">Save</button>
+                  </Writes>
                   <button type="button" className="secondary" onClick={() => setEditingId(null)}>
                     Cancel
                   </button>
@@ -120,20 +125,22 @@ export function LocationsManager() {
                     {location.itemCount} {location.itemCount === 1 ? "Item" : "Items"}
                   </span>
                 </Link>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    setEditingId(location.id);
-                    setEditName(location.name);
-                    setError(null);
-                  }}
-                >
-                  Rename
-                </button>
-                <button type="button" className="secondary" onClick={() => remove(location)}>
-                  Delete
-                </button>
+                <Writes>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setEditingId(location.id);
+                      setEditName(location.name);
+                      setError(null);
+                    }}
+                  >
+                    Rename
+                  </button>
+                  <button type="button" className="secondary" onClick={() => remove(location)}>
+                    Delete
+                  </button>
+                </Writes>
               </li>
             ),
           )}

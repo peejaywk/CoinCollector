@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { send } from "@/lib/send";
+import { Writes } from "@/offline/connection-ui";
 import type { Issue } from "./labels";
 
 const toNumber = (value: string) => (value.trim() === "" ? null : Number(value));
@@ -105,9 +106,11 @@ export function IssueForm({
         </p>
       )}
       <div className="row">
-        <button type="submit" disabled={saving}>
-          {submitLabel}
-        </button>
+        <Writes>
+          <button type="submit" disabled={saving}>
+            {submitLabel}
+          </button>
+        </Writes>
         {onCancel && (
           <button type="button" className="secondary" onClick={onCancel}>
             Cancel

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { send } from "@/lib/send";
+import { Writes } from "@/offline/connection-ui";
 import type { CatalogueType } from "./labels";
 
 const textFields = ["issuer", "title", "denomination", "composition", "shape", "notes"] as const;
@@ -109,9 +110,11 @@ export function TypeForm({
         </p>
       )}
       <div className="row">
-        <button type="submit" disabled={saving}>
-          {submitLabel}
-        </button>
+        <Writes>
+          <button type="submit" disabled={saving}>
+            {submitLabel}
+          </button>
+        </Writes>
         {onCancel && (
           <button type="button" className="secondary" onClick={onCancel}>
             Cancel

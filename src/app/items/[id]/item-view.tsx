@@ -4,9 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { send } from "@/lib/send";
+import { read } from "@/offline/connection";
+import { Writes } from "@/offline/connection-ui";
 import { issuerHref } from "../../catalogue/labels";
+import { ItemDetails } from "../item-details";
 import { ItemForm } from "../item-form";
-import { FINISH_LABELS, ITEM_STATUS_LABELS, itemTitle, priceLabel, type Item } from "../labels";
+import { itemTitle, type Item } from "../labels";
 import { StatusForm } from "./status-form";
 import { ItemPhotos } from "./item-photos";
 
@@ -20,11 +23,11 @@ export function ItemView({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const response = await fetch(`/api/items/${id}`);
-    if (response.status === 404) return setMissing(true);
     try {
-      if (!response.ok) throw new Error(`Request failed (${response.status})`);
-      setItem((await response.json()).item);
+      const response = await read(`/api/items/${id}`);
+      if (response.status === 404) return setMissing(true);
+      if (response.status >= 400) throw new Error(response.body.error ?? `Request failed (${response.status})`);
+      setItem(response.body.item);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -68,20 +71,6 @@ export function ItemView({ id }: { id: string }) {
   if (!item) return error ? <p className="error">{error}</p> : <p className="hint">Loading…</p>;
 
   const type = item.issue.type;
-  const details: Array<[string, string | null]> = [
-    ["Status", ITEM_STATUS_LABELS[item.status]],
-    [item.status === "owned" ? "" : `${ITEM_STATUS_LABELS[item.status]} on`, item.statusDate],
-    ["Sale price", item.sale ? priceLabel(item.sale.price, item.sale.currency) : null],
-    ["Grade", item.grade],
-    ["Finish", FINISH_LABELS[item.finish]],
-    ["Slab grade", item.slabGrade ? `${item.slabGrade.company} ${item.slabGrade.grade}` : null],
-    ["Slab number", item.slabGrade?.number ?? null],
-    ["Location", item.location?.name ?? null],
-    ["Position", item.position],
-    ["Acquired", item.acquisition.date],
-    ["Acquisition source", item.acquisition.source],
-    ["Price paid", priceLabel(item.acquisition.price, item.acquisition.currency)],
-  ];
 
   return (
     <>
@@ -119,40 +108,26 @@ export function ItemView({ id }: { id: string }) {
         />
       ) : (
         <>
-          <dl className="details">
-            {details
-              .filter(([, value]) => value !== null)
-              .map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    {label === "Location" && item.location ? (
-                      <Link href={`/locations/${item.location.id}`}>{value}</Link>
-                    ) : (
-                      value
-                    )}
-                  </dd>
-                </div>
-              ))}
-          </dl>
-          {item.notes && <p className="notes">{item.notes}</p>}
-          <div className="row">
-            <button type="button" className="secondary" onClick={() => setEditing(true)}>
-              Edit or move
-            </button>
-            {item.status === "owned" ? (
-              <button type="button" className="secondary" onClick={() => setChangingStatus(true)}>
-                Sold, swapped or lost
+          <ItemDetails item={item} />
+          <Writes>
+            <div className="row">
+              <button type="button" className="secondary" onClick={() => setEditing(true)}>
+                Edit or move
               </button>
-            ) : (
-              <button type="button" className="secondary" onClick={revertToOwned}>
-                Back to Owned
+              {item.status === "owned" ? (
+                <button type="button" className="secondary" onClick={() => setChangingStatus(true)}>
+                  Sold, swapped or lost
+                </button>
+              ) : (
+                <button type="button" className="secondary" onClick={revertToOwned}>
+                  Back to Owned
+                </button>
+              )}
+              <button type="button" className="danger" onClick={deleteItem}>
+                Delete Item
               </button>
-            )}
-            <button type="button" className="danger" onClick={deleteItem}>
-              Delete Item
-            </button>
-          </div>
+            </div>
+          </Writes>
           <ItemPhotos itemId={item.id} />
         </>
       )}

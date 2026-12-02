@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { send } from "@/lib/send";
+import { read } from "@/offline/connection";
+import { WriteLink, Writes } from "@/offline/connection-ui";
 import { IssueForm } from "../../issue-form";
 import {
   countLabel,
@@ -32,11 +34,11 @@ export function TypeView({ id }: { id: string }) {
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
-    const response = await fetch(`/api/types/${id}`);
-    if (response.status === 404) return setMissing(true);
     try {
-      if (!response.ok) throw new Error(`Request failed (${response.status})`);
-      const data = await response.json();
+      const response = await read(`/api/types/${id}`);
+      if (response.status === 404) return setMissing(true);
+      if (response.status >= 400) throw new Error(response.body.error ?? `Request failed (${response.status})`);
+      const data = response.body;
       setType(data.type);
       setIssues(data.issues);
     } catch (e) {
@@ -163,7 +165,7 @@ export function TypeView({ id }: { id: string }) {
       )}
 
       {imported && (
-        <p className="row">
+        <div className="row">
           <span className="hint small">
             {type.lastRefreshedAt
               ? `Last refreshed from Numista ${new Date(type.lastRefreshedAt).toLocaleString("en-GB", {
@@ -172,10 +174,12 @@ export function TypeView({ id }: { id: string }) {
                 })}`
               : "Not yet refreshed from Numista"}
           </span>
-          <button type="button" className="secondary" onClick={refreshFromNumista} disabled={refreshing}>
-            {refreshing ? "Refreshing…" : "Refresh from Numista"}
-          </button>
-        </p>
+          <Writes>
+            <button type="button" className="secondary" onClick={refreshFromNumista} disabled={refreshing}>
+              {refreshing ? "Refreshing…" : "Refresh from Numista"}
+            </button>
+          </Writes>
+        </div>
       )}
       {refreshNote && (
         <p role="status" className="hint">
@@ -218,16 +222,18 @@ export function TypeView({ id }: { id: string }) {
               Issues.
             </p>
           )}
-          <div className="row">
-            {!imported && (
-              <button type="button" className="secondary" onClick={() => setEditing(true)}>
-                Edit Type
+          <Writes>
+            <div className="row">
+              {!imported && (
+                <button type="button" className="secondary" onClick={() => setEditing(true)}>
+                  Edit Type
+                </button>
+              )}
+              <button type="button" className="danger" onClick={deleteType}>
+                Delete Type
               </button>
-            )}
-            <button type="button" className="danger" onClick={deleteType}>
-              Delete Type
-            </button>
-          </div>
+            </div>
+          </Writes>
         </>
       )}
 
@@ -275,61 +281,65 @@ export function TypeView({ id }: { id: string }) {
                       .join(" · ")}
                   </span>
                   {issue.unmatchedOnLinkAt && (
-                    <span className="row">
-                      <label className="field">
-                        <span className="visually-hidden">Merge into</span>
-                        <select
-                          value={mergeTargets[issue.id] ?? ""}
-                          onChange={(e) => setMergeTargets({ ...mergeTargets, [issue.id]: e.target.value })}
+                    <Writes>
+                      <span className="row">
+                        <label className="field">
+                          <span className="visually-hidden">Merge into</span>
+                          <select
+                            value={mergeTargets[issue.id] ?? ""}
+                            onChange={(e) => setMergeTargets({ ...mergeTargets, [issue.id]: e.target.value })}
+                          >
+                            <option value="">Merge into…</option>
+                            {numistaIssues.map((target) => (
+                              <option key={target.id} value={target.id}>
+                                {issueLabel(target)}
+                                {target.comment ? ` (${target.comment})` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={!mergeTargets[issue.id]}
+                          onClick={() => resolveIssue(issue, { action: "merge", into: mergeTargets[issue.id] })}
                         >
-                          <option value="">Merge into…</option>
-                          {numistaIssues.map((target) => (
-                            <option key={target.id} value={target.id}>
-                              {issueLabel(target)}
-                              {target.comment ? ` (${target.comment})` : ""}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={!mergeTargets[issue.id]}
-                        onClick={() => resolveIssue(issue, { action: "merge", into: mergeTargets[issue.id] })}
-                      >
-                        Merge
-                      </button>
-                      <button type="button" className="secondary" onClick={() => resolveIssue(issue, { action: "keep" })}>
-                        Keep as mine
-                      </button>
-                    </span>
+                          Merge
+                        </button>
+                        <button type="button" className="secondary" onClick={() => resolveIssue(issue, { action: "keep" })}>
+                          Keep as mine
+                        </button>
+                      </span>
+                    </Writes>
                   )}
                 </span>
-                <Link href={`/items/new?issue=${issue.id}`} className="button">
+                <WriteLink href={`/items/new?issue=${issue.id}`} className="button">
                   Add Item
-                </Link>
-                {issue.origin === "numista" && issue.removedFromNumistaAt && (
-                  <button type="button" className="secondary" onClick={() => deleteIssue(issue)}>
-                    Delete
-                  </button>
-                )}
-                {issue.origin === "hand_entered" && (
-                  <>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        setEditingIssueId(issue.id);
-                        setError(null);
-                      }}
-                    >
-                      Edit
-                    </button>
+                </WriteLink>
+                <Writes>
+                  {issue.origin === "numista" && issue.removedFromNumistaAt && (
                     <button type="button" className="secondary" onClick={() => deleteIssue(issue)}>
                       Delete
                     </button>
-                  </>
-                )}
+                  )}
+                  {issue.origin === "hand_entered" && (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          setEditingIssueId(issue.id);
+                          setError(null);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button type="button" className="secondary" onClick={() => deleteIssue(issue)}>
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </Writes>
               </li>
             ),
           )}
