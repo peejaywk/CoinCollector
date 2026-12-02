@@ -143,6 +143,46 @@ describe("refreshes", () => {
   });
 });
 
+describe("Links", () => {
+  it("counts each Link of a hand-entered Type by outcome", async () => {
+    const numista = new FakeNumista()
+      .add({ numistaId: 910201, title: "10 Pence - Testland" })
+      .add({ numistaId: 910202, title: "20 Pence - Testland" });
+    setNumista(numista);
+    const outcomes = ["linked", "duplicate", "not_hand_entered", "not_found", "numista_error", "unusable", "error"];
+    const links = async () => {
+      const body = await scrape();
+      return Object.fromEntries(
+        outcomes.map((outcome) => [outcome, sample(body, "coincollector_numista_links_total", { outcome })]),
+      );
+    };
+    const handEntered = async () =>
+      (await api.post("/api/types", { issuer: "Republic of Testland", title: "Token" })).body.type.id;
+    const first = await handEntered();
+    const second = await handEntered();
+    const link = (typeId: string, numistaId: number) => api.post(`/api/types/${typeId}/link`, { numistaId });
+    const before = await links();
+
+    expect((await link(first, 910201)).status).toBe(200);
+    expect((await link(second, 910201)).status).toBe(409);
+    expect((await link(first, 910202)).status).toBe(409);
+    expect((await link("00000000-0000-4000-8000-000000000000", 910202)).status).toBe(404);
+    numista.failWith(new NumistaUnavailable());
+    expect((await link(second, 910202)).status).toBe(502);
+
+    const after = await links();
+    expect(Object.fromEntries(outcomes.map((o) => [o, after[o] - before[o]]))).toEqual({
+      linked: 1,
+      duplicate: 1,
+      not_hand_entered: 1,
+      not_found: 1,
+      numista_error: 1,
+      unusable: 0,
+      error: 0,
+    });
+  });
+});
+
 describe("the Grafana dashboard (deploy/base/dashboards)", () => {
   it("only queries metrics the app exports", async () => {
     const dashboard = JSON.parse(readFileSync("deploy/base/dashboards/coincollector.json", "utf8"));

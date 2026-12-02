@@ -1413,8 +1413,8 @@
     {
       "id": 21,
       "type": "timeseries",
-      "title": "Refreshes by outcome",
-      "description": "Refreshes of imported Types from Numista in each interval, by outcome. not_numista means the Type was entered by hand.",
+      "title": "Refreshes and Links by outcome",
+      "description": "Refreshes of imported Types, and Links of hand-entered Types, to Numista in each interval, by outcome. A refresh's not_numista means the Type was entered by hand; a Link's not_hand_entered means it was already from Numista.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1432,8 +1432,19 @@
             "uid": "${datasource}"
           },
           "expr": "sum by (outcome) (increase(coincollector_numista_refreshes_total{namespace=\"$namespace\"}[$__rate_interval]))",
-          "legendFormat": "{{outcome}}",
+          "legendFormat": "refresh {{outcome}}",
           "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (outcome) (increase(coincollector_numista_links_total{namespace=\"$namespace\"}[$__rate_interval]))",
+          "legendFormat": "link {{outcome}}",
+          "refId": "B",
           "range": true,
           "instant": false
         }

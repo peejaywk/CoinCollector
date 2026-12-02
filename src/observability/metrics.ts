@@ -9,6 +9,7 @@
 //   coincollector_numista_quota_limit             the monthly quota (2,000 by default)
 //   coincollector_numista_imports_total           Type imports from Numista, by outcome
 //   coincollector_numista_refreshes_total         refreshes of imported Types, by outcome
+//   coincollector_numista_links_total             Links of hand-entered Types to Numista, by outcome
 //   process_*, nodejs_*                           Node.js's own (memory, CPU, event loop lag)
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from "prom-client";
 import { numistaRequestsThisMonth } from "@/numista/usage";
@@ -35,6 +36,13 @@ export type ImportOutcome = "imported" | "duplicate" | "numista_error" | "unusab
  * hand. not_found: no such Type. numista_error, unusable and error: as for imports.
  */
 export type RefreshOutcome = "refreshed" | "not_numista" | "not_found" | "numista_error" | "unusable" | "error";
+
+/**
+ * linked: the Type is now from Numista, its Issues matched. duplicate: that N# is already in the
+ * catalogue. not_hand_entered: the Type is already from Numista. not_found: no such Type.
+ * numista_error, unusable and error: as for imports.
+ */
+export type LinkOutcome = "linked" | "duplicate" | "not_hand_entered" | "not_found" | "numista_error" | "unusable" | "error";
 
 function createMetrics() {
   const registry = new Registry();
@@ -96,6 +104,12 @@ function createMetrics() {
       labelNames: ["outcome"] as const,
       registers: [registry],
     }),
+    numistaLinks: new Counter({
+      name: "coincollector_numista_links_total",
+      help: "Links of hand-entered Types to Numista, by outcome.",
+      labelNames: ["outcome"] as const,
+      registers: [registry],
+    }),
   };
 
   // Series that exist from the start, so dashboards and alerts see zeros rather than nothing.
@@ -104,6 +118,8 @@ function createMetrics() {
   }
   const refreshOutcomes: RefreshOutcome[] = ["refreshed", "not_numista", "not_found", "numista_error", "unusable", "error"];
   for (const outcome of refreshOutcomes) metrics.numistaRefreshes.inc({ outcome }, 0);
+  const linkOutcomes: LinkOutcome[] = ["linked", "duplicate", "not_hand_entered", "not_found", "numista_error", "unusable", "error"];
+  for (const outcome of linkOutcomes) metrics.numistaLinks.inc({ outcome }, 0);
   return metrics;
 }
 

@@ -182,6 +182,7 @@ describe("hand-entered Issues", () => {
       mintage: 146_490_400,
       comment: "Heaton",
       removedFromNumistaAt: null,
+      unmatchedOnLinkAt: null,
       itemCount: 0,
     });
 
