@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type { NumistaSearchResult } from "@/catalogue/numista-import";
+import { Writes } from "@/offline/connection-ui";
 import { NumistaPhoto } from "../numista-photo";
 import { yearRange } from "../labels";
 
@@ -83,110 +84,112 @@ export function NumistaSearch() {
         details stay as Numista has them; you can still add your own Issues.
       </p>
 
-      <form className="form" onSubmit={submit}>
-        <fieldset className="row choice">
-          <legend className="visually-hidden">Search by</legend>
-          <label className="row">
-            <input type="radio" name="mode" checked={mode === "text"} onChange={() => setMode("text")} /> Text
-          </label>
-          <label className="row">
-            <input type="radio" name="mode" checked={mode === "reference"} onChange={() => setMode("reference")} />{" "}
-            Catalogue reference
-          </label>
-        </fieldset>
-        {mode === "text" ? (
-          <label className="field">
-            <span>Search</span>
-            <input
-              type="search"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="e.g. halfpenny Elizabeth II"
-              required
-            />
-          </label>
-        ) : (
-          <div className="field-row">
-            <label className="field">
-              <span>Catalogue code</span>
-              <input value={catalogue} onChange={(e) => setCatalogue(e.target.value)} placeholder="KM" required />
+      <Writes>
+        <form className="form" onSubmit={submit}>
+          <fieldset className="row choice">
+            <legend className="visually-hidden">Search by</legend>
+            <label className="row">
+              <input type="radio" name="mode" checked={mode === "text"} onChange={() => setMode("text")} /> Text
             </label>
-            <label className="field">
-              <span>Number</span>
-              <input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="e.g. 896" required />
+            <label className="row">
+              <input type="radio" name="mode" checked={mode === "reference"} onChange={() => setMode("reference")} />{" "}
+              Catalogue reference
             </label>
-          </div>
-        )}
-        <div className="row">
-          <button type="submit" disabled={busy}>
-            {busy && !more ? "Searching…" : "Search"}
-          </button>
-        </div>
-      </form>
-
-      {problem && (
-        <p role="alert" className="error">
-          {problem.message}
-          {problem.typeId && (
-            <>
-              {" "}
-              <Link href={`/catalogue/types/${problem.typeId}`}>Open the Type already in the catalogue</Link>
-            </>
+          </fieldset>
+          {mode === "text" ? (
+            <label className="field">
+              <span>Search</span>
+              <input
+                type="search"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="e.g. halfpenny Elizabeth II"
+                required
+              />
+            </label>
+          ) : (
+            <div className="field-row">
+              <label className="field">
+                <span>Catalogue code</span>
+                <input value={catalogue} onChange={(e) => setCatalogue(e.target.value)} placeholder="KM" required />
+              </label>
+              <label className="field">
+                <span>Number</span>
+                <input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="e.g. 896" required />
+              </label>
+            </div>
           )}
-        </p>
-      )}
-
-      {results && (
-        <>
-          <p className="hint">
-            {results.total === 0
-              ? "Nothing found on Numista."
-              : `${results.total} ${results.total === 1 ? "Type" : "Types"} found on Numista.`}
-          </p>
-          <ul className="list">
-            {results.types.map((type) => (
-              <li key={type.numistaId} className="row">
-                {type.thumbnailUrl && (
-                  <NumistaPhoto
-                    src={type.thumbnailUrl}
-                    href={`https://en.numista.com/${type.numistaId}`}
-                    alt={`${type.title}, on Numista`}
-                    size={56}
-                  />
-                )}
-                <span className="grow">
-                  <strong>{type.title}</strong>
-                  <span className="hint small block">
-                    {[`N# ${type.numistaId}`, type.issuer, yearRange(type.yearFrom, type.yearTo)]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </span>
-                {type.typeId ? (
-                  <Link href={`/catalogue/types/${type.typeId}`} className="small">
-                    In catalogue
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={importing !== null}
-                    onClick={() => importType(type.numistaId)}
-                  >
-                    {importing === type.numistaId ? "Importing…" : "Import"}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {more && query && (
-            <button type="button" className="secondary" disabled={busy} onClick={() => search(query, results.page + 1)}>
-              {busy ? "Loading…" : "More results"}
+          <div className="row">
+            <button type="submit" disabled={busy}>
+              {busy && !more ? "Searching…" : "Search"}
             </button>
-          )}
-          <p className="hint small">Search results and photos from Numista.</p>
-        </>
-      )}
+          </div>
+        </form>
+
+        {problem && (
+          <p role="alert" className="error">
+            {problem.message}
+            {problem.typeId && (
+              <>
+                {" "}
+                <Link href={`/catalogue/types/${problem.typeId}`}>Open the Type already in the catalogue</Link>
+              </>
+            )}
+          </p>
+        )}
+
+        {results && (
+          <>
+            <p className="hint">
+              {results.total === 0
+                ? "Nothing found on Numista."
+                : `${results.total} ${results.total === 1 ? "Type" : "Types"} found on Numista.`}
+            </p>
+            <ul className="list">
+              {results.types.map((type) => (
+                <li key={type.numistaId} className="row">
+                  {type.thumbnailUrl && (
+                    <NumistaPhoto
+                      src={type.thumbnailUrl}
+                      href={`https://en.numista.com/${type.numistaId}`}
+                      alt={`${type.title}, on Numista`}
+                      size={56}
+                    />
+                  )}
+                  <span className="grow">
+                    <strong>{type.title}</strong>
+                    <span className="hint small block">
+                      {[`N# ${type.numistaId}`, type.issuer, yearRange(type.yearFrom, type.yearTo)]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  {type.typeId ? (
+                    <Link href={`/catalogue/types/${type.typeId}`} className="small">
+                      In catalogue
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={importing !== null}
+                      onClick={() => importType(type.numistaId)}
+                    >
+                      {importing === type.numistaId ? "Importing…" : "Import"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {more && query && (
+              <button type="button" className="secondary" disabled={busy} onClick={() => search(query, results.page + 1)}>
+                {busy ? "Loading…" : "More results"}
+              </button>
+            )}
+            <p className="hint small">Search results and photos from Numista.</p>
+          </>
+        )}
+      </Writes>
     </>
   );
 }

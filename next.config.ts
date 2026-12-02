@@ -1,6 +1,13 @@
+import { randomUUID } from "node:crypto";
 import type { NextConfig } from "next";
 
+// One id per build, inlined into the client code. The page registers the service worker as
+// /sw.js?v=<id>, so each release installs a fresh worker that keeps that release's pages and
+// assets, and drops the previous release's.
+const buildId = randomUUID();
+
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_BUILD_ID: buildId },
   // Produces a self-contained server for the container image.
   output: "standalone",
   experimental: {

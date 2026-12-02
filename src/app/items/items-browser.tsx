@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { send } from "@/lib/send";
 import type { CatalogueType } from "../catalogue/labels";
@@ -12,7 +11,6 @@ type Location = { id: string; name: string };
 
 /** The collection: every Item, filtered by Type, issuer, year, Grade and Location. */
 export function ItemsBrowser({ initial }: { initial: Filters }) {
-  const router = useRouter();
   const [filters, setFilters] = useState<Filters>(initial);
   const [items, setItems] = useState<Item[] | null>(null);
   const [issuers, setIssuers] = useState<string[]>([]);
@@ -34,14 +32,16 @@ export function ItemsBrowser({ initial }: { initial: Filters }) {
 
   useEffect(() => {
     const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value.trim() !== "")).toString();
-    router.replace(query ? `/items?${query}` : "/items", { scroll: false });
+    // The browser's own history API, which Next.js's router follows, rather than router.replace:
+    // that would fetch the page from the server again, which fails offline.
+    window.history.replaceState(null, "", query ? `/items?${query}` : "/items");
     send(`/api/items${query ? `?${query}` : ""}`, "GET")
       .then((data) => {
         setItems(data.items);
         setError(null);
       })
       .catch((e: Error) => setError(e.message));
-  }, [filters, router]);
+  }, [filters]);
 
   const set = (field: keyof Filters) => (value: string) => setFilters((current) => ({ ...current, [field]: value }));
   const visibleTypes = filters.issuer ? types.filter((type) => type.issuer === filters.issuer) : types;

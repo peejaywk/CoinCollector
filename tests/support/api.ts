@@ -46,6 +46,7 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
     load: () => import("@/app/api/goals/[id]/issues/[issueId]/route"),
   },
   { pattern: "/api/history", load: () => import("@/app/api/history/route") },
+  { pattern: "/api/offline-copy", load: () => import("@/app/api/offline-copy/route") },
   { pattern: "/api/numista/types", load: () => import("@/app/api/numista/types/route") },
   {
     pattern: "/api/numista/types/:numistaId/import",
@@ -124,13 +125,13 @@ async function read<T>(response: Response): Promise<ApiResponse<T>> {
   return { status: response.status, body: (text ? JSON.parse(text) : undefined) as T };
 }
 
-async function request<T>(
+async function dispatch(
   method: string,
   path: string,
   body: unknown,
   rawBody: string | FormData | undefined,
   options: RequestOptions = {},
-): Promise<ApiResponse<T>> {
+): Promise<Response> {
   const url = new URL(path, "http://coincollector.test");
   const headers = new Headers(options.headers);
   const token = options.token === undefined ? await accessToken() : options.token;
@@ -141,17 +142,26 @@ async function request<T>(
 
   // The proxy runs first, for every path, as it does in Next.js.
   const proxied = await proxy(new NextRequest(url, init));
-  if (proxied.headers.get("x-middleware-next") !== "1") return read<T>(proxied);
+  if (proxied.headers.get("x-middleware-next") !== "1") return proxied;
 
   for (const route of routes) {
     const params = match(route.pattern, url.pathname);
     if (!params) continue;
     const handler = (await route.load())[method as keyof RouteModule];
-    if (!handler) return { status: 405, body: undefined as T };
-    const response = await handler(new Request(url, init), { params: Promise.resolve(params) as Promise<never> });
-    return read<T>(response);
+    if (!handler) return new Response(null, { status: 405 });
+    return handler(new Request(url, init), { params: Promise.resolve(params) as Promise<never> });
   }
-  return { status: 404, body: undefined as T };
+  return new Response(null, { status: 404 });
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body: unknown,
+  rawBody: string | FormData | undefined,
+  options: RequestOptions = {},
+): Promise<ApiResponse<T>> {
+  return read<T>(await dispatch(method, path, body, rawBody, options));
 }
 
 /** The app's port: everything the Cloudflare Tunnel routes to. */
@@ -168,6 +178,8 @@ export const api = {
   /** Sends a multipart/form-data body, e.g. a file upload. */
   form: <T = Json>(path: string, form: FormData, options?: RequestOptions) =>
     request<T>("POST", path, undefined, form, options),
+  /** A GET's whole Response, for when its headers matter. */
+  response: (path: string, options?: RequestOptions) => dispatch("GET", path, undefined, undefined, options),
   /** Sends a body that isn't valid JSON. */
   raw: <T = Json>(method: string, path: string, rawBody: string, options?: RequestOptions) =>
     request<T>(method, path, undefined, rawBody, options),

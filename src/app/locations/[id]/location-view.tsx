@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { send } from "@/lib/send";
+import { Writes } from "@/offline/connection-ui";
+import { read } from "@/offline/connection";
 import { ItemList } from "../../items/item-list";
 import type { Item } from "../../items/labels";
 
@@ -18,11 +20,11 @@ export function LocationView({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const response = await fetch(`/api/locations/${id}`);
-    if (response.status === 404) return setMissing(true);
     try {
-      if (!response.ok) throw new Error(`Request failed (${response.status})`);
-      const data = await response.json();
+      const response = await read(`/api/locations/${id}`);
+      if (response.status === 404) return setMissing(true);
+      if (response.status >= 400) throw new Error(response.body.error ?? `Request failed (${response.status})`);
+      const data = response.body;
       setLocation(data.location);
       setItems(data.items);
     } catch (e) {
@@ -65,9 +67,11 @@ export function LocationView({ id }: { id: string }) {
       </nav>
       <div className="row">
         <h1 className="grow">{location.name}</h1>
-        <button type="button" className="danger" onClick={deleteLocation}>
-          Delete Location
-        </button>
+        <Writes>
+          <button type="button" className="danger" onClick={deleteLocation}>
+            Delete Location
+          </button>
+        </Writes>
       </div>
       {error && (
         <p role="alert" className="error">

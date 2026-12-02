@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { send } from "@/lib/send";
+import { WriteLink } from "@/offline/connection-ui";
 import { countLabel, issuerHref, originLabel, yearRange, type CatalogueType } from "./labels";
 
 type Issuer = { name: string; typeCount: number };
@@ -26,12 +27,12 @@ function Issuers() {
     <>
       <div className="row">
         <h1 className="grow">Catalogue</h1>
-        <Link href="/catalogue/numista" className="button">
+        <WriteLink href="/catalogue/numista" className="button">
           Import from Numista
-        </Link>
-        <Link href="/catalogue/types/new" className="button">
+        </WriteLink>
+        <WriteLink href="/catalogue/types/new" className="button">
           New Type
-        </Link>
+        </WriteLink>
       </div>
       <p className="hint">Types by issuer. Pick an issuer to see its Types.</p>
       {error && (
@@ -78,9 +79,9 @@ function IssuerTypes({ issuer }: { issuer: string }) {
       </nav>
       <div className="row">
         <h1 className="grow">{issuer}</h1>
-        <Link href={`/catalogue/types/new?issuer=${encodeURIComponent(issuer)}`} className="button">
+        <WriteLink href={`/catalogue/types/new?issuer=${encodeURIComponent(issuer)}`} className="button">
           New Type
-        </Link>
+        </WriteLink>
       </div>
       {error && (
         <p role="alert" className="error">

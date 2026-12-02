@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { GRADES } from "@/collection/grades";
 import { send } from "@/lib/send";
+import { read } from "@/offline/connection";
+import { useConnection, Writes } from "@/offline/connection-ui";
 import { issueLabel, type CatalogueType, type Issue } from "../../catalogue/labels";
 import { progressLabel, standingLabel, type Gap, type Goal, type GoalIssue } from "../labels";
 
@@ -20,12 +22,13 @@ export function GoalView({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  const { online } = useConnection();
   const refresh = useCallback(async () => {
-    const response = await fetch(`/api/goals/${id}`);
-    if (response.status === 404) return setMissing(true);
     try {
-      if (!response.ok) throw new Error(`Request failed (${response.status})`);
-      const data = await response.json();
+      const response = await read(`/api/goals/${id}`);
+      if (response.status === 404) return setMissing(true);
+      if (response.status >= 400) throw new Error(response.body.error ?? `Request failed (${response.status})`);
+      const data = response.body;
       setGoal(data.goal);
       setIssues(data.issues);
       setGaps(data.gaps);
@@ -107,7 +110,9 @@ export function GoalView({ id }: { id: string }) {
             required
             autoFocus
           />
-          <button type="submit">Save</button>
+          <Writes>
+            <button type="submit">Save</button>
+          </Writes>
           <button type="button" className="secondary" onClick={() => setRenaming(false)}>
             Cancel
           </button>
@@ -115,19 +120,21 @@ export function GoalView({ id }: { id: string }) {
       ) : (
         <div className="row">
           <h1 className="grow">{goal.name}</h1>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              setNewName(goal.name);
-              setRenaming(true);
-            }}
-          >
-            Rename
-          </button>
-          <button type="button" className="danger" onClick={deleteGoal}>
-            Delete Goal
-          </button>
+          <Writes>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setNewName(goal.name);
+                setRenaming(true);
+              }}
+            >
+              Rename
+            </button>
+            <button type="button" className="danger" onClick={deleteGoal}>
+              Delete Goal
+            </button>
+          </Writes>
         </div>
       )}
 
@@ -136,7 +143,12 @@ export function GoalView({ id }: { id: string }) {
         <span>{progressLabel(goal)}</span>
         <label className="row small">
           <span className="hint">Minimum grade</span>
-          <select value={goal.minimumGrade ?? ""} onChange={(e) => setMinimumGrade(e.target.value)}>
+          <select
+            value={goal.minimumGrade ?? ""}
+            onChange={(e) => setMinimumGrade(e.target.value)}
+            disabled={!online}
+            title={online ? undefined : "Needs a connection"}
+          >
             <option value="">None (any Grade)</option>
             {GRADES.map((grade) => (
               <option key={grade} value={grade}>
@@ -160,44 +172,77 @@ export function GoalView({ id }: { id: string }) {
       ) : gaps.length === 0 ? (
         <p>No Gaps: every Issue in this Goal is filled.</p>
       ) : (
-        <IssueList entries={gaps} />
+        <IssueList entries={gaps} linked={online} />
       )}
 
       <h2>Add Issues</h2>
-      <AddIssues
-        onAdd={async (addition) => {
-          let added = 0;
-          const ok = await change(async () => {
-            added = (await send(`/api/goals/${id}/issues`, "POST", addition)).added;
-          });
-          if (ok) setNote(added === 1 ? "Added 1 Issue." : `Added ${added} Issues.`);
-        }}
-      />
+      {online ? (
+        <AddIssues
+          onAdd={async (addition) => {
+            let added = 0;
+            const ok = await change(async () => {
+              added = (await send(`/api/goals/${id}/issues`, "POST", addition)).added;
+            });
+            if (ok) setNote(added === 1 ? "Added 1 Issue." : `Added ${added} Issues.`);
+          }}
+        />
+      ) : (
+        <p className="hint">Adding Issues needs a connection.</p>
+      )}
 
       <h2>Every Issue in this Goal</h2>
-      {issues.length === 0 ? <p className="hint">None yet.</p> : <IssueList entries={issues} onRemove={removeIssue} />}
+      {issues.length === 0 ? (
+        <p className="hint">None yet.</p>
+      ) : (
+        <IssueList entries={issues} linked={online} onRemove={removeIssue} />
+      )}
     </>
   );
 }
 
-function IssueList({ entries, onRemove }: { entries: GoalIssue[]; onRemove?: (entry: GoalIssue) => void }) {
+/**
+ * Issues with their standing in the Goal, each linking to its Type in the catalogue. The catalogue's
+ * Type pages aren't saved for offline use, so offline (`linked` false) they're plain text.
+ */
+function IssueList({
+  entries,
+  linked,
+  onRemove,
+}: {
+  entries: GoalIssue[];
+  linked: boolean;
+  onRemove?: (entry: GoalIssue) => void;
+}) {
   return (
     <ul className="list">
-      {entries.map((entry) => (
-        <li key={entry.issue.id} className="row">
-          <Link href={`/catalogue/types/${entry.issue.type.id}`} className="grow link-row">
+      {entries.map((entry) => {
+        const label = (
+          <>
             {entry.issue.type.title}, {issueLabel(entry.issue)}
             <span className={`small block ${entry.gap === null ? "hint" : "error"}`}>
               {entry.issue.type.issuer} · {standingLabel(entry)}
             </span>
-          </Link>
-          {onRemove && (
-            <button type="button" className="secondary" onClick={() => onRemove(entry)}>
-              Remove
-            </button>
-          )}
-        </li>
-      ))}
+          </>
+        );
+        return (
+          <li key={entry.issue.id} className="row">
+            {linked ? (
+              <Link href={`/catalogue/types/${entry.issue.type.id}`} className="grow link-row">
+                {label}
+              </Link>
+            ) : (
+              <span className="grow link-row">{label}</span>
+            )}
+            {onRemove && (
+              <Writes>
+                <button type="button" className="secondary" onClick={() => onRemove(entry)}>
+                  Remove
+                </button>
+              </Writes>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

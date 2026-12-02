@@ -47,6 +47,7 @@ Run these inside the dev container, from `/workspaces/CoinCollector`:
 | `pnpm db:migrate` | Applies schema migrations. The Kubernetes migration Job runs this same command |
 | `pnpm db:generate --name <change>` | Generates a new SQL migration in `drizzle/` after editing `src/db/schema.ts` |
 | `pnpm test` | Runs the API tests against the real Postgres service |
+| `pnpm build && pnpm test:e2e` | Runs the offline browser test (Playwright) against the production build, behind a stand-in for Cloudflare Access (see [`e2e/support/stand-in.ts`](e2e/support/stand-in.ts)). The first time, install Chromium with `sudo pnpm exec playwright install-deps chromium && pnpm exec playwright install chromium` |
 | `pnpm test:watch` | Runs the tests in watch mode |
 | `pnpm lint` / `pnpm typecheck` | ESLint and TypeScript checks |
 | `pnpm build` | Production build |
@@ -79,6 +80,7 @@ devpod delete coincollector
 
 - **Dev container image**: publishes a new dev container image when `.devcontainer/Dockerfile` or `mise.toml` changed ([`devcontainer-image.yml`](.github/workflows/devcontainer-image.yml), amd64 and arm64 built natively)
 - **Lint, typecheck and test**: inside that image, with a Postgres service
+- **Offline browser test**: builds the app and runs [`e2e/`](e2e/) in Chromium, as a phone and as a desktop: it installs the app's saved copy, goes offline, checks that Items, Locations, Goals and Gaps still show with write actions disabled, and that the saved copy catches up once back online ([ADR 0009](docs/adr/0009-offline-read-from-a-saved-copy.md))
 - **Secret scan**: gitleaks over the full git history, plus a self-check that it catches a planted fake secret
 - **Build and scan production image**: builds the root [`Dockerfile`](Dockerfile) and fails on high or critical vulnerabilities that have a fix available
 - **Validate manifests**: renders [`deploy/`](deploy/) and validates it against the Kubernetes schemas with kubeconform in strict mode (unknown fields fail), plus a self-check that it rejects a broken manifest. CRDs (the ServiceMonitor) are checked against schemas from [datreeio/CRDs-catalog](https://github.com/datreeio/CRDs-catalog), pinned to a commit in [`scripts/kubeconform-check`](scripts/kubeconform-check)

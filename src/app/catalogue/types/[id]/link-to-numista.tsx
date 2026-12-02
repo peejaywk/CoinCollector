@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { NumistaSearchResult } from "@/catalogue/numista-import";
 import { send } from "@/lib/send";
+import { changed } from "@/offline/connection";
+import { Writes } from "@/offline/connection-ui";
 import { yearRange, type CatalogueType, type Issue } from "../../labels";
 import { NumistaPhoto } from "../../numista-photo";
 
@@ -56,6 +58,7 @@ export function LinkToNumista({ typeId, onLinked }: { typeId: string; onLinked: 
         setProblem({ message: data.error ?? `Linking failed (${response.status})`, typeId: data.typeId });
         return;
       }
+      changed(); // Linking can rename the Type, which the saved copy shows on its Items.
       onLinked(data as Linked);
     } catch (e) {
       setProblem({ message: (e as Error).message });
@@ -78,71 +81,73 @@ export function LinkToNumista({ typeId, onLinked }: { typeId: string; onLinked: 
         If Numista now catalogues this Type, Link it to its N#. Your Issues are matched to Numista’s by year and mint
         mark, so their Items stay attached. Any that can’t be matched are listed for you to resolve.
       </p>
-      <form className="row" onSubmit={search}>
-        <label className="field grow">
-          <span>Search Numista</span>
-          <input type="search" value={text} onChange={(e) => setText(e.target.value)} required />
-        </label>
-        <button type="submit" className="secondary" disabled={busy}>
-          Search
-        </button>
-      </form>
-      <form className="row" onSubmit={linkTyped}>
-        <label className="field grow">
-          <span>Or type its N#</span>
-          <input inputMode="numeric" value={numistaId} onChange={(e) => setNumistaId(e.target.value)} required />
-        </label>
-        <button type="submit" disabled={busy}>
-          Link
-        </button>
-      </form>
+      <Writes>
+        <form className="row" onSubmit={search}>
+          <label className="field grow">
+            <span>Search Numista</span>
+            <input type="search" value={text} onChange={(e) => setText(e.target.value)} required />
+          </label>
+          <button type="submit" className="secondary" disabled={busy}>
+            Search
+          </button>
+        </form>
+        <form className="row" onSubmit={linkTyped}>
+          <label className="field grow">
+            <span>Or type its N#</span>
+            <input inputMode="numeric" value={numistaId} onChange={(e) => setNumistaId(e.target.value)} required />
+          </label>
+          <button type="submit" disabled={busy}>
+            Link
+          </button>
+        </form>
 
-      {problem && (
-        <p role="alert" className="error">
-          {problem.message}
-          {problem.typeId && (
-            <>
-              {" "}
-              <Link href={`/catalogue/types/${problem.typeId}`}>Open the Type already in the catalogue</Link>
-            </>
-          )}
-        </p>
-      )}
+        {problem && (
+          <p role="alert" className="error">
+            {problem.message}
+            {problem.typeId && (
+              <>
+                {" "}
+                <Link href={`/catalogue/types/${problem.typeId}`}>Open the Type already in the catalogue</Link>
+              </>
+            )}
+          </p>
+        )}
 
-      {results &&
-        (results.length === 0 ? (
-          <p className="hint">Nothing on Numista matches that.</p>
-        ) : (
-          <ul className="list">
-            {results.map((result) => (
-              <li key={result.numistaId} className="row">
-                {result.thumbnailUrl && (
-                  <NumistaPhoto
-                    src={result.thumbnailUrl}
-                    href={`https://en.numista.com/${result.numistaId}`}
-                    alt={`${result.title}, on Numista`}
-                    size={56}
-                  />
-                )}
-                <span className="grow">
-                  <strong>{result.title}</strong>
-                  <span className="hint small block">
-                    {[`N# ${result.numistaId}`, result.issuer, yearRange(result.yearFrom, result.yearTo)]
-                      .filter(Boolean)
-                      .join(" · ")}
+        {results &&
+          (results.length === 0 ? (
+            <p className="hint">Nothing on Numista matches that.</p>
+          ) : (
+            <ul className="list">
+              {results.map((result) => (
+                <li key={result.numistaId} className="row">
+                  {result.thumbnailUrl && (
+                    <NumistaPhoto
+                      src={result.thumbnailUrl}
+                      href={`https://en.numista.com/${result.numistaId}`}
+                      alt={`${result.title}, on Numista`}
+                      size={56}
+                    />
+                  )}
+                  <span className="grow">
+                    <strong>{result.title}</strong>
+                    <span className="hint small block">
+                      {[`N# ${result.numistaId}`, result.issuer, yearRange(result.yearFrom, result.yearTo)]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                   </span>
-                </span>
-                {result.typeId ? (
-                  <Link href={`/catalogue/types/${result.typeId}`}>In the catalogue</Link>
-                ) : (
-                  <button type="button" onClick={() => link(result.numistaId)} disabled={busy}>
-                    Link
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        ))}
+                  {result.typeId ? (
+                    <Link href={`/catalogue/types/${result.typeId}`}>In the catalogue</Link>
+                  ) : (
+                    <button type="button" onClick={() => link(result.numistaId)} disabled={busy}>
+                      Link
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ))}
+      </Writes>
     </section>
   );
 }
