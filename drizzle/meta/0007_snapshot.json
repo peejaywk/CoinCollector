@@ -1,155 +1,9 @@
 {
-  "id": "5f7835ae-bee6-4fd3-bfc5-2653aa76575d",
+  "id": "6dd6c57d-c5c0-46d7-97e8-12eb276a175d",
   "prevId": "c6187ac7-303d-496f-b30f-ee556e2d50e1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.goal_issues": {
-      "name": "goal_issues",
-      "schema": "",
-      "columns": {
-        "goal_id": {
-          "name": "goal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issue_id": {
-          "name": "issue_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "goal_issues_issue_id": {
-          "name": "goal_issues_issue_id",
-          "columns": [
-            {
-              "expression": "issue_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "goal_issues_goal_id_goals_id_fk": {
-          "name": "goal_issues_goal_id_goals_id_fk",
-          "tableFrom": "goal_issues",
-          "tableTo": "goals",
-          "columnsFrom": [
-            "goal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "goal_issues_issue_id_issues_id_fk": {
-          "name": "goal_issues_issue_id_issues_id_fk",
-          "tableFrom": "goal_issues",
-          "tableTo": "issues",
-          "columnsFrom": [
-            "issue_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "goal_issues_goal_id_issue_id_pk": {
-          "name": "goal_issues_goal_id_issue_id_pk",
-          "columns": [
-            "goal_id",
-            "issue_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.goals": {
-      "name": "goals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "minimum_grade": {
-          "name": "minimum_grade",
-          "type": "grade",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "goals_name_unique": {
-          "name": "goals_name_unique",
-          "columns": [
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.issues": {
       "name": "issues",
       "schema": "",
@@ -218,6 +72,12 @@
         },
         "removed_from_numista_at": {
           "name": "removed_from_numista_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unmatched_on_link_at": {
+          "name": "unmatched_on_link_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -295,6 +155,10 @@
         "issues_mintage_not_negative": {
           "name": "issues_mintage_not_negative",
           "value": "\"issues\".\"mintage\" IS NULL OR \"issues\".\"mintage\" >= 0"
+        },
+        "issues_unmatched_only_hand_entered": {
+          "name": "issues_unmatched_only_hand_entered",
+          "value": "\"issues\".\"unmatched_on_link_at\" IS NULL OR \"issues\".\"origin\" = 'hand_entered'"
         }
       },
       "isRLSEnabled": false

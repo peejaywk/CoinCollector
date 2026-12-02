@@ -7,6 +7,14 @@ name: Release
 on:
   push:
     branches: [main]
+  # Publishes a release that release-please has already tagged, if publishing failed or never ran.
+  # Run it from main, so the signatures carry the same identity as an automatic release:
+  #   gh workflow run release.yml --ref main -f tag=v1.2.3
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish, e.g. v1.2.3
+        required: true
 
 # Never cancel a release half-way through publishing.
 concurrency:
@@ -24,11 +32,34 @@ jobs:
       pull-requests: write # the release PR
       actions: write # dispatches CI for the release PR
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
+      release_created: ${{ steps.release.outputs.release_created || steps.existing.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name || steps.existing.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version || steps.existing.outputs.version }}
     steps:
+      - id: existing
+        name: Check the release to publish
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Run this from main, so the release is signed by publish.yml on main."
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::\"$TAG\" is not a release tag like v1.2.3."
+            exit 1
+          fi
+          gh release view "$TAG" --json tagName >/dev/null
+          {
+            echo "release_created=true"
+            echo "tag_name=$TAG"
+            echo "version=${TAG#v}"
+          } >> "$GITHUB_OUTPUT"
       - id: release
+        if: github.event_name == 'push'
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           config-file: release-please-config.json
@@ -37,13 +68,17 @@ jobs:
         # A PR opened or updated with GITHUB_TOKEN triggers no `pull_request` workflows, so the
         # required checks would never report. workflow_dispatch is the one event GITHUB_TOKEN may
         # trigger: the runs report their checks on the release PR's head commit.
+        # The PR is parsed here, not with fromJSON() in `env`: Actions evaluates `env` even when
+        # `if` is false, and fromJSON('') fails the job. That happens on the push that merges the
+        # release PR, when there's no PR output, and it stopped v1.0.0 and v1.1.0 publishing.
         if: steps.release.outputs.pr
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
-          PR_NUMBER: ${{ fromJSON(steps.release.outputs.pr).number }}
+          PR_JSON: ${{ steps.release.outputs.pr }}
         run: |
+          BRANCH="$(jq -r .headBranchName <<<"$PR_JSON")"
+          PR_NUMBER="$(jq -r .number <<<"$PR_JSON")"
           gh workflow run ci.yml --ref "$BRANCH"
           gh workflow run pr-title.yml --ref "$BRANCH" -f pr="$PR_NUMBER"
           echo "Dispatched CI for #$PR_NUMBER ($BRANCH)" >> "$GITHUB_STEP_SUMMARY"
@@ -70,6 +105,7 @@ jobs:
       image: ghcr.io/${{ github.repository_owner }}/coincollector
       manifests: ghcr.io/${{ github.repository_owner }}/coincollector-manifests
       devcontainer-image: ${{ needs.devcontainer.outputs.image }}
+      ref: ${{ needs.release-please.outputs.tag_name }}
 
   release-notes:
     name: Add artifacts to the GitHub release
