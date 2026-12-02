@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.0](https://github.com/peejaywk/CoinCollector/compare/v1.0.0...v1.1.0) (2026-12-02)
+
+
+### Features
+
+* Item photos in S3, shown through short-lived signed URLs ([#35](https://github.com/peejaywk/CoinCollector/issues/35)) ([a84dd35](https://github.com/peejaywk/CoinCollector/commit/a84dd35133e6bff3a21d5c3d5aa005fa0b5230b4)), closes [#14](https://github.com/peejaywk/CoinCollector/issues/14)
+* Item status and history ([#33](https://github.com/peejaywk/CoinCollector/issues/33)) ([8cef763](https://github.com/peejaywk/CoinCollector/commit/8cef7637e0910c8cfb613c4189efe9bdbb2d24af)), closes [#9](https://github.com/peejaywk/CoinCollector/issues/9)
+* observability with Prometheus metrics, ServiceMonitor and Grafana dashboard ([#36](https://github.com/peejaywk/CoinCollector/issues/36)) ([c9a31a7](https://github.com/peejaywk/CoinCollector/commit/c9a31a71b0ccf9e39429671051145d2f531f00ba))
+* Prometheus metrics, ServiceMonitor, Grafana dashboard and JSON request logs ([c9a31a7](https://github.com/peejaywk/CoinCollector/commit/c9a31a71b0ccf9e39429671051145d2f531f00ba))
+* record physical coins as Items ([#31](https://github.com/peejaywk/CoinCollector/issues/31)) ([9227c6d](https://github.com/peejaywk/CoinCollector/commit/9227c6dc1180d14a1debfad76b87949d736e58bb)), closes [#8](https://github.com/peejaywk/CoinCollector/issues/8)
+* refresh an imported Type from Numista ([#34](https://github.com/peejaywk/CoinCollector/issues/34)) ([8c4b8f6](https://github.com/peejaywk/CoinCollector/commit/8c4b8f61885917825c90228d6ef2f0ff7c6b1602)), closes [#11](https://github.com/peejaywk/CoinCollector/issues/11)
+* search and import Types from Numista ([#30](https://github.com/peejaywk/CoinCollector/issues/30)) ([09aed13](https://github.com/peejaywk/CoinCollector/commit/09aed1305fd7e2647f7e6bdd648d01260a79e230)), closes [#10](https://github.com/peejaywk/CoinCollector/issues/10)
+
 ## 1.0.0 (2026-11-29)
 
 
