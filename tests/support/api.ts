@@ -36,6 +36,13 @@ const routes: Array<{ pattern: string; load: () => Promise<RouteModule> }> = [
     load: () => import("@/app/api/items/[id]/photos/[photoId]/route"),
   },
   { pattern: "/api/items/:id/status", load: () => import("@/app/api/items/[id]/status/route") },
+  { pattern: "/api/goals", load: () => import("@/app/api/goals/route") },
+  { pattern: "/api/goals/:id", load: () => import("@/app/api/goals/[id]/route") },
+  { pattern: "/api/goals/:id/issues", load: () => import("@/app/api/goals/[id]/issues/route") },
+  {
+    pattern: "/api/goals/:id/issues/:issueId",
+    load: () => import("@/app/api/goals/[id]/issues/[issueId]/route"),
+  },
   { pattern: "/api/history", load: () => import("@/app/api/history/route") },
   { pattern: "/api/numista/types", load: () => import("@/app/api/numista/types/route") },
   {

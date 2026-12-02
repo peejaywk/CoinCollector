@@ -240,6 +240,20 @@ Each physical coin is an **Item** on exactly one Issue, with its **Grade** (`G`,
 | `GET /api/locations` | Locations, each with how many Items it holds |
 | `GET` / `PATCH` / `DELETE /api/locations/:id` | Reads a Location with its Items, renames it, or deletes it (`409` while it holds Items: move them first) |
 
+## Goals and Gaps
+
+A **Goal** is a named list of Issues the collector aims to own, with an optional **Minimum grade**. An Issue in a Goal is a **Gap** unless it has at least one Owned Item whose Grade is at or above the Minimum grade (Grades are ordered `G` < `VG` < `F` < `VF` < `EF` < `AU` < `UNC`); with no Minimum grade, any Owned Item fills it, whatever its Finish. Each Gap is `missing` (no Owned Item) or `below_minimum_grade` (Owned only below it, with the best Grade owned). Gaps aren't stored: they're worked out from the Items on every read, so adding, regrading, moving an Item, or marking it Sold, Swapped or Lost shows at once. An Issue can be in several Goals. Deleting a Goal never touches Items, and deleting an Issue takes it out of its Goals. The UI is at `/goals`.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/goals` | Goals by name, each with its `progress` (`filled` out of `total`) |
+| `POST /api/goals` | Creates a Goal: `name` required, `minimumGrade` optional |
+| `GET /api/goals/:id` | The Goal with its progress, every Issue in it (`bestGrade` and `gap`, null when filled) in catalogue order, and its `gaps` |
+| `PATCH /api/goals/:id` | Renames it (`name`), or sets or clears (`null`) its `minimumGrade` |
+| `DELETE /api/goals/:id` | Deletes the Goal. Its Issues and Items are untouched |
+| `POST /api/goals/:id/issues` | Adds `{ issueId }`, or every Issue of `{ typeId }`, optionally only those within `yearFrom`–`yearTo` (dated Issues struck in the range, undated ones whose whole range is inside it). Answers how many were `added`, and the Goal; Issues already in it stay |
+| `DELETE /api/goals/:id/issues/:issueId` | Takes an Issue out of the Goal |
+
 ## Item photos
 
 The collector's own photos of an Item, taken with the phone's camera or chosen from files on the Item's page, are stored in a private, versioned AWS S3 bucket, off the home server ([ADR 0008](docs/adr/0008-item-photos-in-s3-tested-against-versitygw.md)). An upload is held in memory and goes straight to the bucket, never to the node's disk. Photos are only ever shown through presigned URLs that expire after 5 minutes; the page fetches fresh ones before they run out. Deleting a photo or its Item deletes the objects from the bucket first, so if the bucket can't be reached nothing is deleted and the API answers `503`.
