@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/peejaywk/CoinCollector/compare/v1.2.0...v1.3.0) (2026-12-02)
+
+
+### Features
+
+* offline read in the installable app ([#41](https://github.com/peejaywk/CoinCollector/issues/41)) ([8aa0ed2](https://github.com/peejaywk/CoinCollector/commit/8aa0ed209952a60dc17d89a4fbb71dceb176a180)), closes [#15](https://github.com/peejaywk/CoinCollector/issues/15)
+
 ## [1.2.0](https://github.com/peejaywk/CoinCollector/compare/v1.1.0...v1.2.0) (2026-12-02)
 
 
