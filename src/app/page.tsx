@@ -1,5 +1,8 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { Dashboard } from "./dashboard";
+
+export const metadata: Metadata = { title: "CoinCollector" };
 
 export default function Home() {
-  redirect("/catalogue");
+  return <Dashboard />;
 }

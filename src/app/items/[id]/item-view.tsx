@@ -9,7 +9,7 @@ import { Writes } from "@/offline/connection-ui";
 import { issuerHref } from "../../catalogue/labels";
 import { ItemDetails } from "../item-details";
 import { ItemForm } from "../item-form";
-import { itemTitle, type Item } from "../labels";
+import { FINISH_LABELS, ITEM_STATUS_LABELS, itemTitle, type Item } from "../labels";
 import { StatusForm } from "./status-form";
 import { ItemPhotos } from "./item-photos";
 
@@ -80,6 +80,12 @@ export function ItemView({ id }: { id: string }) {
         <Link href={`/catalogue/types/${type.id}`}>{type.title}</Link>
       </nav>
       <h1>{itemTitle(item)}</h1>
+      <div className="badges">
+        <span className={item.status === "owned" ? "badge owned" : "badge"}>{ITEM_STATUS_LABELS[item.status]}</span>
+        <span className="badge grade">{item.grade}</span>
+        {item.finish !== "business_strike" && <span className="badge">{FINISH_LABELS[item.finish]}</span>}
+        {item.slabGrade && <span className="badge">Slabbed</span>}
+      </div>
 
       {error && (
         <p role="alert" className="error">
@@ -108,7 +114,6 @@ export function ItemView({ id }: { id: string }) {
         />
       ) : (
         <>
-          <ItemDetails item={item} />
           <Writes>
             <div className="row">
               <button type="button" className="secondary" onClick={() => setEditing(true)}>
@@ -128,7 +133,10 @@ export function ItemView({ id }: { id: string }) {
               </button>
             </div>
           </Writes>
-          <ItemPhotos itemId={item.id} />
+          <ItemDetails item={item} />
+          <section className="card">
+            <ItemPhotos itemId={item.id} />
+          </section>
         </>
       )}
     </>

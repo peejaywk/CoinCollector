@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { send } from "@/lib/send";
 import type { CatalogueType } from "../catalogue/labels";
@@ -49,9 +50,33 @@ export function ItemsBrowser({ initial }: { initial: Filters }) {
 
   return (
     <>
-      <h1>Items</h1>
-      <p className="hint">Your coins. Add an Item from an Issue on its Type’s page in the catalogue.</p>
+      <div className="page-head">
+        <div>
+          <h1>Items</h1>
+          <p className="hint">
+            {items === null
+              ? "Your coins."
+              : `${items.length} ${items.length === 1 ? "Item" : "Items"}${filtered ? " match" : " owned"}`}
+          </p>
+        </div>
+        <Link href="/catalogue" className="button">
+          Add an Item
+        </Link>
+      </div>
       <form className="form" onSubmit={(e) => e.preventDefault()} aria-label="Filter Items">
+        <div className="chips" role="group" aria-label="Grade">
+          <span className="label">Grade</span>
+          {["", ...GRADES].map((grade) => (
+            <button
+              key={grade || "any"}
+              type="button"
+              aria-pressed={filters.grade === grade}
+              onClick={() => set("grade")(grade)}
+            >
+              {grade || "Any"}
+            </button>
+          ))}
+        </div>
         <div className="field-row">
           <label className="field">
             <span>Issuer</span>
@@ -78,22 +103,9 @@ export function ItemsBrowser({ initial }: { initial: Filters }) {
               ))}
             </select>
           </label>
-        </div>
-        <div className="field-row">
           <label className="field">
             <span>Year</span>
             <input type="number" step={1} value={filters.year} onChange={(e) => set("year")(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Grade</span>
-            <select value={filters.grade} onChange={(e) => set("grade")(e.target.value)}>
-              <option value="">Any</option>
-              {GRADES.map((grade) => (
-                <option key={grade} value={grade}>
-                  {grade}
-                </option>
-              ))}
-            </select>
           </label>
           <label className="field">
             <span>Location</span>
@@ -127,12 +139,7 @@ export function ItemsBrowser({ initial }: { initial: Filters }) {
       {items === null ? (
         !error && <p className="hint">Loading…</p>
       ) : (
-        <>
-          <p className="hint small">
-            {items.length} {items.length === 1 ? "Item" : "Items"}
-          </p>
-          <ItemList items={items} empty={filtered ? "No Items match these filters." : "No Items yet."} />
-        </>
+        <ItemList items={items} empty={filtered ? "No Items match these filters." : "No Items yet."} />
       )}
     </>
   );

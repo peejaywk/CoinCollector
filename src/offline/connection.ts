@@ -120,6 +120,7 @@ export function sync(): Promise<void> {
 /** The pages that show the saved copy. The service worker keeps them for opening offline. */
 export function offlinePages(copy: OfflineCopy): string[] {
   return [
+    "/",
     "/items",
     "/locations",
     "/goals",
