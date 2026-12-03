@@ -70,14 +70,16 @@ test("the installed app reads the collection offline and turns off changes", asy
     await expect(banner).toContainText("Showing your saved copy from");
     await expect(banner).toContainText("Changes need a connection.");
     const item = page.getByRole("listitem").filter({ hasText: `1 Florin (${tag}), 1966` });
-    await expect(item).toContainText(`EF · Album 2 (${tag}), page 4, slot 12`);
+    await expect(item).toContainText("EF");
+    await expect(item).toContainText(`Album 2 (${tag}), page 4, slot 12`);
     // Offline, an Item opens in place, with its details from the saved copy.
     await item.locator("summary").click();
     await expect(item.getByText("page 4, slot 12", { exact: true })).toBeVisible();
     // The filters still work, on the saved copy.
-    await page.getByLabel("Grade").selectOption("UNC");
+    const grade = page.getByRole("group", { name: "Grade" });
+    await grade.getByRole("button", { name: "UNC" }).click();
     await expect(page.getByText("No Items match these filters.")).toBeVisible();
-    await page.getByLabel("Grade").selectOption("EF");
+    await grade.getByRole("button", { name: "EF", exact: true }).click();
     await expect(item).toBeVisible();
   });
 

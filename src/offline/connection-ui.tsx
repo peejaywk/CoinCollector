@@ -35,16 +35,26 @@ export function ConnectionBanner() {
   );
 }
 
-/** A quiet line saying when the saved copy was last updated, while online. */
+/** A quiet pill in the header saying when the saved copy was last updated, while online. */
 export function SavedAt() {
   const { online, savedAt } = useConnection();
   if (!online || !savedAt) return null;
   return (
-    <p className="hint small saved-at" data-saved-at={savedAt}>
-      Saved for offline use {formatTime(savedAt)}
-    </p>
+    <span className="status-pill saved-at" data-saved-at={savedAt}>
+      Saved for offline use {formatSavedTime(savedAt)}
+    </span>
   );
 }
+
+/** "20:05" today, else "3 Dec, 20:05". */
+const formatSavedTime = (iso: string) => {
+  const date = new Date(iso);
+  const today = date.toDateString() === new Date().toDateString();
+  return new Intl.DateTimeFormat(
+    undefined,
+    today ? { timeStyle: "short" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" },
+  ).format(date);
+};
 
 const NEEDS_CONNECTION = "Needs a connection";
 
@@ -81,7 +91,7 @@ export function WriteLink({ children, className, ...props }: ComponentProps<type
 /** A link in the site navigation, marked when it's the current section. */
 export function NavLink({ href, children }: { href: string; children: ReactNode }) {
   const pathname = usePathname();
-  const current = pathname === href || pathname.startsWith(`${href}/`);
+  const current = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
   return (
     <Link href={href} aria-current={current ? "page" : undefined}>
       {children}

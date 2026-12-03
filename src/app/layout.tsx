@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ConnectionBanner, NavLink, SavedAt } from "@/offline/connection-ui";
+import { CatalogueIcon, GoalsIcon, HistoryIcon, HomeIcon, ItemsIcon, LocationsIcon } from "./section-icons";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,8 +15,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fafaf7" },
-    { media: "(prefers-color-scheme: dark)", color: "#161614" },
+    { media: "(prefers-color-scheme: light)", color: "#fbfaf7" },
+    { media: "(prefers-color-scheme: dark)", color: "#16171b" },
   ],
   // Lets the bottom navigation sit above the home indicator (see .site-nav in globals.css).
   viewportFit: "cover",
@@ -33,21 +34,39 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <link rel="manifest" href="/app.webmanifest" crossOrigin="use-credentials" />
         <header className="site-header">
           <Link href="/" className="brand">
+            <span className="brand-mark" aria-hidden="true" />
             CoinCollector
           </Link>
           <nav className="site-nav" aria-label="Sections">
-            <NavLink href="/catalogue">Catalogue</NavLink>
-            <NavLink href="/items">Items</NavLink>
-            <NavLink href="/locations">Locations</NavLink>
-            <NavLink href="/goals">Goals</NavLink>
-            <NavLink href="/history">History</NavLink>
+            <NavLink href="/">
+              <HomeIcon />
+              Home
+            </NavLink>
+            <NavLink href="/catalogue">
+              <CatalogueIcon />
+              Catalogue
+            </NavLink>
+            <NavLink href="/items">
+              <ItemsIcon />
+              Items
+            </NavLink>
+            <NavLink href="/locations">
+              <LocationsIcon />
+              Locations
+            </NavLink>
+            <NavLink href="/goals">
+              <GoalsIcon />
+              Goals
+            </NavLink>
+            <NavLink href="/history">
+              <HistoryIcon />
+              History
+            </NavLink>
           </nav>
+          <SavedAt />
         </header>
         <ConnectionBanner />
-        <main>
-          {children}
-          <SavedAt />
-        </main>
+        <main>{children}</main>
       </body>
     </html>
   );
