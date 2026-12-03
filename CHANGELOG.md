@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0](https://github.com/peejaywk/CoinCollector/compare/v1.3.0...v1.4.0) (2026-12-03)
+
+
+### Features
+
+* refreshed look and a Home dashboard ([#44](https://github.com/peejaywk/CoinCollector/issues/44)) ([f6f41e8](https://github.com/peejaywk/CoinCollector/commit/f6f41e8fcb8725620e692cd882f2e80d7d7dd487))
+
+
+### Bug Fixes
+
+* **devcontainer:** keep Next.js build output in a volume ([#43](https://github.com/peejaywk/CoinCollector/issues/43)) ([fc09c4f](https://github.com/peejaywk/CoinCollector/commit/fc09c4fec280a16e4e96df3c7766458709930826))
+
 ## [1.3.0](https://github.com/peejaywk/CoinCollector/compare/v1.2.0...v1.3.0) (2026-12-02)
 
 
