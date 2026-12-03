@@ -3,8 +3,8 @@ set -euo pipefail
 
 cd /workspaces/CoinCollector
 
-# The node_modules volume can be created root-owned; hand it to the dev user.
-sudo chown "$(id -u):$(id -g)" node_modules
+# The node_modules and .next volumes can be created root-owned; hand them to the dev user.
+sudo chown "$(id -u):$(id -g)" node_modules .next
 
 # The image already has the pinned tools. This only installs anything mise.toml has gained since.
 mise install
