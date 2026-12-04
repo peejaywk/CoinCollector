@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { send } from "@/lib/send";
 import { read } from "@/offline/connection";
-import { WriteLink, Writes } from "@/offline/connection-ui";
+import { Writes } from "@/offline/connection-ui";
+import { AddItemButton } from "../../../items/add-item";
 import { IssueForm } from "../../issue-form";
 import {
   countLabel,
@@ -313,9 +314,7 @@ export function TypeView({ id }: { id: string }) {
                     </Writes>
                   )}
                 </span>
-                <WriteLink href={`/items/new?issue=${issue.id}`} className="button">
-                  Add Item
-                </WriteLink>
+                <AddItemButton issueId={issue.id} label="Add Item" onAdded={() => void refresh()} />
                 <Writes>
                   {issue.origin === "numista" && issue.removedFromNumistaAt && (
                     <button type="button" className="secondary" onClick={() => deleteIssue(issue)}>

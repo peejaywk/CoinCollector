@@ -56,7 +56,7 @@ const formatSavedTime = (iso: string) => {
   ).format(date);
 };
 
-const NEEDS_CONNECTION = "Needs a connection";
+export const NEEDS_CONNECTION = "Needs a connection";
 
 /**
  * Wraps controls that change something. Offline, they're all disabled (a disabled fieldset
