@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { GRADES } from "@/collection/grades";
 import type { CatalogueType } from "@/catalogue/catalogue";
 import type { LocationSummary } from "@/locations/locations";
 import { send } from "@/lib/send";
 import { WriteLink } from "@/offline/connection-ui";
 import { progressLabel, type Goal } from "./goals/labels";
+import { AddItemButton } from "./items/add-item";
 import type { Item } from "./items/labels";
 
 type Collection = { items: Item[]; goals: Goal[]; types: CatalogueType[]; locations: LocationSummary[] };
@@ -20,7 +21,7 @@ export function Dashboard() {
   const [collection, setCollection] = useState<Collection | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     Promise.all([
       send("/api/items", "GET"),
       send("/api/goals", "GET"),
@@ -33,6 +34,8 @@ export function Dashboard() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
+  useEffect(load, [load]);
+
   return (
     <>
       <div className="page-head">
@@ -44,9 +47,7 @@ export function Dashboard() {
           <WriteLink href="/catalogue/numista" className="button secondary-button">
             Import from Numista
           </WriteLink>
-          <Link href="/catalogue" className="button">
-            Add an Item
-          </Link>
+          <AddItemButton onAdded={load} />
         </div>
       </div>
       {error && (

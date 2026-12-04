@@ -1,14 +1,17 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { send } from "@/lib/send";
 import type { CatalogueType } from "../catalogue/labels";
-import { ItemList } from "./item-list";
+import { AddItemButton } from "./add-item";
+import { ItemList, type ItemView } from "./item-list";
 import { GRADES, type Item } from "./labels";
 
 type Filters = { typeId: string; issuer: string; year: string; grade: string; locationId: string };
 type Location = { id: string; name: string };
+
+/** Where the device remembers whether Items show as cards or as a table. */
+const VIEW_KEY = "coincollector.items-view";
 
 /** The collection: every Item, filtered by Type, issuer, year, Grade and Location. */
 export function ItemsBrowser({ initial }: { initial: Filters }) {
@@ -18,6 +21,17 @@ export function ItemsBrowser({ initial }: { initial: Filters }) {
   const [types, setTypes] = useState<CatalogueType[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<ItemView>("cards");
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the device's choice isn't known on the server
+    if (window.localStorage.getItem(VIEW_KEY) === "table") setView("table");
+  }, []);
+
+  function chooseView(next: ItemView) {
+    setView(next);
+    window.localStorage.setItem(VIEW_KEY, next);
+  }
 
   useEffect(() => {
     send("/api/issuers", "GET")
@@ -31,18 +45,22 @@ export function ItemsBrowser({ initial }: { initial: Filters }) {
       .catch((e: Error) => setError(e.message));
   }, []);
 
-  useEffect(() => {
-    const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value.trim() !== "")).toString();
-    // The browser's own history API, which Next.js's router follows, rather than router.replace:
-    // that would fetch the page from the server again, which fails offline.
-    window.history.replaceState(null, "", query ? `/items?${query}` : "/items");
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value.trim() !== "")).toString();
+  const load = useCallback(() => {
     send(`/api/items${query ? `?${query}` : ""}`, "GET")
       .then((data) => {
         setItems(data.items);
         setError(null);
       })
       .catch((e: Error) => setError(e.message));
-  }, [filters]);
+  }, [query]);
+
+  useEffect(() => {
+    // The browser's own history API, which Next.js's router follows, rather than router.replace:
+    // that would fetch the page from the server again, which fails offline.
+    window.history.replaceState(null, "", query ? `/items?${query}` : "/items");
+    load();
+  }, [query, load]);
 
   const set = (field: keyof Filters) => (value: string) => setFilters((current) => ({ ...current, [field]: value }));
   const visibleTypes = filters.issuer ? types.filter((type) => type.issuer === filters.issuer) : types;
@@ -59,9 +77,7 @@ export function ItemsBrowser({ initial }: { initial: Filters }) {
               : `${items.length} ${items.length === 1 ? "Item" : "Items"}${filtered ? " match" : " owned"}`}
           </p>
         </div>
-        <Link href="/catalogue" className="button">
-          Add an Item
-        </Link>
+        <AddItemButton onAdded={load} />
       </div>
       <form className="form" onSubmit={(e) => e.preventDefault()} aria-label="Filter Items">
         <div className="chips" role="group" aria-label="Grade">
@@ -139,7 +155,18 @@ export function ItemsBrowser({ initial }: { initial: Filters }) {
       {items === null ? (
         !error && <p className="hint">Loading…</p>
       ) : (
-        <ItemList items={items} empty={filtered ? "No Items match these filters." : "No Items yet."} />
+        <>
+          {items.length > 0 && (
+            <div className="chips view-switch" role="group" aria-label="Show Items as">
+              {(["cards", "table"] as const).map((option) => (
+                <button key={option} type="button" aria-pressed={view === option} onClick={() => chooseView(option)}>
+                  {option === "cards" ? "Cards" : "Table"}
+                </button>
+              ))}
+            </div>
+          )}
+          <ItemList items={items} view={view} empty={filtered ? "No Items match these filters." : "No Items yet."} />
+        </>
       )}
     </>
   );
